@@ -142,23 +142,23 @@
     - `marker` 是窗口内的 0–1 坐标。
     - 输出 JPEG 质量 85 的 data URL。
 
-- [ ] **步骤 1：写失败的测试**（`prepareImage` 不测）
+- [x] **步骤 1：写失败的测试**（`prepareImage` 不测）
   - `fit(2756,1978)` 得到 `scale≈0.569`、`imageW=1568`、`padX=0`。
   - `fit(1378,989)` 得到 `scale=1`、不补边。
   - `fit(200,150)` 得到 `canvasW=280`、`canvasH=280`、`padX=40`、`padY=65`。
   - `toScreen`：窗口 `{x:73.3,y:83.3,w:478.5,h:549.4}`、`fit` 不补边、框 `{left:.4,right:.6,top:.4,bottom:.6}`，得到 `{x:313,y:358}`。
   - `toScreen`：中心落在补边区域时返回 `null`。
   - `drawMarker`：4×4 以内的小图不会越界写入；中心像素保持原值，边框像素变红。
-- [ ] **步骤 2：** 运行 `node --test test/jev-image.test.js`，预期失败。
-- [ ] **步骤 3：** 实现。`prepareImage` 的流程：
+- [x] **步骤 2：** 运行 `node --test test/jev-image.test.js`，预期失败。
+- [x] **步骤 3：** 实现。`prepareImage` 的流程：
   1. `nativeImage.createFromDataURL` 解码；有 `crop` 时先调用 `crop()`。
   2. `resize` 缩放。
   3. 取 `toBitmap()` 得到位图。
   4. 新建 `canvasW×canvasH` 的黑底缓冲区，把位图复制到补边偏移处。
   5. 需要标记时调用 `drawMarker`。
   6. `createFromBitmap` 后调用 `toJPEG(85)`。
-- [ ] **步骤 4：** 运行 `node --test test/jev-image.test.js`，预期通过。
-- [ ] **步骤 5：提交** `feat: add window image fitting and coordinate mapping for Jev`
+- [x] **步骤 4：** 运行 `node --test test/jev-image.test.js`，预期通过。
+- [x] **步骤 5：提交** `feat: add window image fitting and coordinate mapping for Jev`
 
 ### 任务 5：`JevRouter` 与定位 `app/jev.js`
 
