@@ -266,7 +266,7 @@
 - 修改：`app/setup.js`
   - 非 `win32` 时隐藏 `jev`。
   - 选中 `jev` 时，模型目录沿用 OpenRouter 的。
-  - 第一次切到 `jev` 时，默认勾选"共享控件"。
+  - 第一次切到 `jev` 时，默认勾选"共享控件"，并预选审批级别 `jev`（用户 2026-12-16 批准）。
   - 门槛行只在审批级别为 `jev` 时显示。
   - 保存时提交 `jevRiskThreshold`。
 - 修改：`app/i18n.js`，三个中文和韩文表都要加上新增的英文文案。
@@ -278,19 +278,21 @@
   - `saveConfig(config, prefs, storage, env, platform = process.platform)` 新增以下规则：
     - `platform !== "win32"` 时选择 `jev` 会抛错。
     - 审批级别 `jev` 只在连接为 `jev` 时有效，否则回退到 `all`。
-    - 从别的连接切换到 `jev` 时，审批级别设为 `jev`，`shareControls` 设为 `true`。
+    - 从别的连接切换到 `jev` 时，只有提交的审批级别是 `jev` 才保留，其他级别按原有规则回到 `all`；`shareControls` 按提交的值保存。预选 `jev`、勾选"共享控件"由设置界面完成（用户 2026-12-16 批准）。
     - 从 `jev` 切到别的连接时，按原有规则回到 `all`。
     - `jevRiskThreshold` 取规整到 0.05 倍数后的数字，范围 0.05–0.95；非法值保留原值，原值也没有时用 0.3。切换连接时不改它。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
   - 上述每条规则各写一个测试，包括 `0.33` 规整为 `0.35`、`"abc"` 保留原值、`1` 被拒。
   - 用 `onboarding.test.js` 已有的做法断言：设置界面在 `platform:"darwin"` 时没有 `jev` 选项，在 `win32` 时有。
-- [ ] **步骤 2：** 运行相关测试，预期失败。
-- [ ] **步骤 3：** 实现。`main.js` 里：
+    - 实际写在新建的 `test/jev-settings.test.js`：`onboarding.test.js` 没有加载设置界面的写法，改为把 `i18n.js`、`gateway-url.js`、`setup.js` 放进假 DOM 运行（同 `bar-preview.test.js`）。另用 `keyboard-approval.test.js` 的办法加载 `main.js`，测 `scan`、`crop`、`judge`、`riskThreshold`、保存时的 `routerAudio` 和缺少密钥的提示。只用合成密钥。
+    - `reviewModes` 保持三种不变：现有测试要求它们对每个连接都有效。`jev` 只在 `saveConfig` 里为 Jev 连接放行，别的连接提交 `jev` 时按 `all` 保存。
+- [x] **步骤 2：** 运行相关测试，预期失败。
+- [x] **步骤 3：** 实现。`main.js` 里：
   - `judge` 写成 `(p) => live?.judgeRisk ? live.judgeRisk(p) : null`。拿不到时返回 `null`，`Guard` 就会弹审批。
-  - `riskThreshold` 写成 `() => config.jevRiskThreshold ?? 0.3`。
-- [ ] **步骤 4：** 运行 `npm run check` 和 `npm run smoke`，预期通过。
-- [ ] **步骤 5：提交** `feat: offer the Jev connection and approval threshold in Settings`
+  - `riskThreshold` 写成 `() => config.jevRiskThreshold ?? 0.3`。实现时先按保存规则规整（`jevThreshold(config.jevRiskThreshold) ?? 0.3`），手改的偏好文件也只能给出合法门槛。设置载荷用同一个值。
+- [x] **步骤 4：** 运行 `npm run check` 和 `npm run smoke`，预期通过。
+- [x] **步骤 5：提交** `feat: offer the Jev connection and approval threshold in Settings`
 
 ### 任务 8：文档与真机验证
 

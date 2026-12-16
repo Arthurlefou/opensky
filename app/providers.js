@@ -1,6 +1,8 @@
 const { languageCode } = require("./languages");
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
+// Every connection offers these. "Let Jev decide" ("jev") is added only for
+// the Jev connection in saveConfig.
 const reviewModes = ["all", "clicks", "never"];
 const names = {
   api: "OpenAI",
@@ -10,6 +12,7 @@ const names = {
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
   routerlive: "OpenRouter",
+  jev: "OpenRouter",
   gemini: "Google Gemini",
 };
 const slots = {
@@ -20,6 +23,7 @@ const slots = {
   openrouter: "routerSecret",
   trustedrouter: "trustedRouterSecret",
   routerlive: "routerSecret",
+  jev: "routerSecret",
   gemini: "geminiSecret",
 };
 const variables = {
@@ -30,6 +34,7 @@ const variables = {
   openrouter: "OPENROUTER_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
+  jev: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
 };
 // Read only the provider settings we use. Keep credentials out of the
@@ -57,6 +62,9 @@ const defaults = {
   deepseek: "deepseek-flash",
   custom: "",
   openrouter: "google/gemini-4-neon",
+  // Jev plans with the same OpenRouter model and asks Jev only to find
+  // click targets and, with "Let Jev decide", to rate risk.
+  jev: "google/gemini-4-neon",
   trustedrouter: "anthropic/claude-haiku-5.5",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
@@ -137,9 +145,25 @@ function validModel(id, model) {
     return !!model.trim() && /^[^\p{Cc}]{1,256}$/u.test(model);
   return /^[~a-zA-Z0-9._:/-]{1,160}$/.test(model);
 }
-function saveConfig(config, prefs, storage, env = process.env) {
+// The "Let Jev decide" threshold: a multiple of 0.05 from 0.05 to 0.95.
+// Anything else is undefined, so callers keep a valid value instead.
+function jevThreshold(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const steps = Math.round(value * 20);
+  return steps >= 1 && steps <= 19 ? steps / 20 : undefined;
+}
+function saveConfig(
+  config,
+  prefs,
+  storage,
+  env = process.env,
+  platform = process.platform,
+) {
   const { provider: id, model, key, remove } = prefs;
   if (!Object.hasOwn(defaults, id)) throw Error("Unknown connection.");
+  // Jev's click and window checks are built and tested for Windows only.
+  if (id === "jev" && platform !== "win32")
+    throw Error("Jev is available on Windows only.");
   if (!validModel(id, model)) throw Error("Choose a model first.");
   if (id === "ollama" && !localModel(model))
     throw Error("Use a locally installed model.");
@@ -152,14 +176,19 @@ function saveConfig(config, prefs, storage, env = process.env) {
     !!config.provider &&
     (id !== config.provider ||
       (id === "custom" && customRoot !== config.customBaseUrl));
+  // Only the Jev connection can judge risk. Anywhere else a request for it
+  // gets the most careful level.
+  const levels = id === "jev" ? [...reviewModes, "jev"] : reviewModes;
+  const requested =
+    prefs.reviewMode === "jev" && id !== "jev" ? "all" : prefs.reviewMode;
   const next = {
     ...config,
     provider: id,
     models: { ...config.models, [id]: model },
     slow: !!prefs.slow,
-    reviewMode: reviewModes.includes(prefs.reviewMode)
-      ? prefs.reviewMode
-      : reviewModes.includes(config.reviewMode)
+    reviewMode: levels.includes(requested)
+      ? requested
+      : levels.includes(config.reviewMode)
         ? config.reviewMode
         : "all",
     shareControls: id !== "minicpm" && prefs.shareControls === true,
@@ -177,8 +206,17 @@ function saveConfig(config, prefs, storage, env = process.env) {
     preferences: prefs.preferences.slice(0, 3000),
     onboarded: true,
     autoListen: !!prefs.autoListen,
+    // Kept across connection changes until the person sets another value.
+    jevRiskThreshold:
+      jevThreshold(prefs.jevRiskThreshold) ??
+      jevThreshold(config.jevRiskThreshold) ??
+      0.3,
   };
-  if (connectionChanged) next.reviewMode = "all";
+  // Choosing Jev may bring "Let Jev decide" along, as Settings proposes
+  // (user-approved 2026-12-16). Every other level resets as before.
+  if (connectionChanged)
+    next.reviewMode =
+      id === "jev" && prefs.reviewMode === "jev" ? "jev" : "all";
   if (id === "custom") {
     next.customBaseUrl = customRoot;
     if (config.customBaseUrl !== next.customBaseUrl) {
@@ -287,6 +325,7 @@ module.exports = {
   credentials,
   readKey,
   saveConfig,
+  jevThreshold,
   validModel,
   hasCapability,
   codexModels,

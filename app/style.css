@@ -288,6 +288,23 @@ textarea {
   height: 17px;
   accent-color: #2369f2;
 }
+.risk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#jevRiskThreshold {
+  width: 130px;
+  padding: 0;
+  border: 0;
+  accent-color: #2369f2;
+}
+#jevRiskNumber {
+  width: 68px;
+  padding: 6px 8px;
+  font: inherit;
+  font-weight: 500;
+}
 #permissions button {
   color: var(--blue);
   padding: 6px 4px;

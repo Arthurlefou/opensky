@@ -58,6 +58,7 @@ const {
 } = require("./local-services");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
+const { JevRouter } = require("./jev");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
   takeProviderEnvironment,
@@ -66,6 +67,7 @@ const {
   credentials,
   readKey,
   saveConfig,
+  jevThreshold,
   codexModels,
   liveModels,
   defaults,
@@ -247,6 +249,10 @@ const guard = new Guard({
     return allowed;
   },
   reviewMode: () => config.reviewMode || "all",
+  // "Let Jev decide" asks the live Jev connection. Without one, Guard gets
+  // no probability and shows the review.
+  judge: (proposal) => (live?.judgeRisk ? live.judgeRisk(proposal) : null),
+  riskThreshold: () => jevThreshold(config.jevRiskThreshold) ?? 0.3,
   patchMatches,
 });
 const numbers = new Numbers({
@@ -342,6 +348,7 @@ function settings() {
     preferences: config.preferences || "",
     slow: !!config.slow,
     reviewMode: config.reviewMode || "all",
+    jevRiskThreshold: jevThreshold(config.jevRiskThreshold) ?? 0.3,
     shareControls: config.shareControls === true,
     pointerMode: pointerMode(config.pointerMode),
     speed: config.speed || "",
@@ -963,12 +970,15 @@ function connect() {
   clearTimeout(idleTimer);
   if (live) return live;
   const mode = provider();
+  // Settings offers Jev only on Windows. A copied preferences file stops here.
+  if (mode === "jev" && process.platform !== "win32")
+    throw Error(tr("Jev is available on Windows only."));
   const key = apiKey();
   if (mode === "vercel" && !key)
     throw Error(tr("Add your Vercel AI Gateway API key in Settings."));
   if (mode === "deepseek" && !key)
     throw Error(tr("Add your DeepSeek API key in Settings."));
-  if (mode === "openrouter" && !key)
+  if ((mode === "openrouter" || mode === "jev") && !key)
     throw Error(tr("Add your OpenRouter API key in Settings."));
   if (mode === "trustedrouter" && !key)
     throw Error(tr("Add your TrustedRouter API key in Settings."));
@@ -985,6 +995,7 @@ function connect() {
     studio: LocalVision,
     minicpm: MiniCPM,
     openrouter: OpenRouter,
+    jev: JevRouter,
     trustedrouter: TrustedRouter,
     vercel: Vercel,
     deepseek: DeepSeek,
@@ -1003,6 +1014,17 @@ function connect() {
     provider: mode,
     model: modelSettings(config, providerEnv)[mode],
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
+    // Jev looks up targets in the controls read for the planner's screen,
+    // then crops the active window from the same stream as screen requests.
+    ...(mode === "jev"
+      ? {
+          scan: async () => ({
+            items: await (guard.observation?.map ?? guard.map()),
+            window: guard.lastWindow,
+          }),
+          crop: (box) => media("crop", box),
+        }
+      : {}),
     speed: config.speed,
     selected: (model) => ui("model", model),
     audioEnabled: !!config.routerAudio,
@@ -1085,7 +1107,7 @@ setupHandler("getKey", (_, id) => {
     return shell.openExternal("https://platform.deepseek.com/api_keys");
   if (id === "gemini")
     return shell.openExternal("https://aistudio.google.com/apikey");
-  if (id === "routerlive" || id === "openrouter")
+  if (id === "routerlive" || id === "openrouter" || id === "jev")
     return shell.openExternal("https://openrouter.ai/settings/keys");
   if (id === "trustedrouter")
     return shell.openExternal("https://trustedrouter.com/console/api-keys");
@@ -1093,10 +1115,17 @@ setupHandler("getKey", (_, id) => {
     return shell.openExternal("https://platform.openai.com/api-keys");
 });
 setupHandler("save", (_, prefs) => {
-  const next = saveConfig(config, prefs, safeStorage, providerEnv);
-  if (prefs.provider === "openrouter") {
+  const next = saveConfig(
+    config,
+    prefs,
+    safeStorage,
+    providerEnv,
+    process.platform,
+  );
+  // Jev plans with an OpenRouter model, so it shares the catalog's audio flag.
+  if (prefs.provider === "openrouter" || prefs.provider === "jev") {
     const entry = routerList?.find((m) => m.id === prefs.model);
-    next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
+    next.routerAudio = entry?.audio ?? prefs.model === defaults[prefs.provider];
     if (!next.routerAudio) next.autoListen = false;
   }
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
@@ -1178,7 +1207,7 @@ ipcMain.handle("voice", async (_, automatic = false) => {
         ? tr("Connecting to ChatGPT…")
         : liveModels[provider()]
           ? tr("Connecting to Gemini Live…")
-          : provider() === "openrouter"
+          : provider() === "openrouter" || provider() === "jev"
             ? tr("Preparing OpenRouter…")
             : provider() === "minicpm"
               ? tr("Loading MiniCPM Live…")

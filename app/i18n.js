@@ -395,6 +395,29 @@ const korean = {
     "로컬 Whisper가 {seconds}초 안에 응답하지 않았습니다. 더 짧은 명령이나 더 작은 Whisper 모델을 사용하세요.",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "로컬 모델이 {seconds}초 안에 응답하지 않았습니다. 더 작은 모델을 사용하거나 요청을 줄여 보세요.",
+  // Jev connection (Windows)
+  "Let Jev decide": "Jev가 판단",
+  "Jev risk threshold": "Jev 위험 기준값",
+  "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
+    "Jev가 승인이 필요한 각 단계의 위험도를 0에서 1 사이로 평가합니다. 이 값 이상이면 Opensky가 확인을 요청하고, 미만이면 묻지 않고 실행합니다. 값이 낮을수록 더 자주 묻습니다. Jev가 실패하면 Opensky가 확인을 요청합니다.",
+  "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, Jev also gets each step that would need approval: the window image, the text or keys to enter and your typed request, up to 200 characters each. Jev never gets audio or control names. Change approval in Preferences.":
+    "OpenRouter API 계정에 요금이 청구됩니다. 프롬프트, 화면 이미지, 음성 클립, 공유한 컨트롤 이름이 제3자 모델 제공업체에 전송될 수 있습니다. 이름이 일치하는 컨트롤이 있으면 Opensky가 그 컨트롤을 클릭합니다. 없으면 OpenRouter를 통해 TypeSafe의 Jev 모델에 활성 창 이미지와 대상 설명을 보냅니다. 이 연결의 기본값인 ‘Jev가 판단’을 사용하면 승인이 필요한 각 단계도 Jev에 보냅니다. 창 이미지, 입력할 텍스트나 키, 사용자가 입력한 요청이 포함되며 각각 최대 200자입니다. Jev는 오디오나 컨트롤 이름을 받지 않습니다. 승인 방식은 환경설정에서 바꿀 수 있습니다.",
+  "Jev is available on Windows only.":
+    "Jev는 Windows에서만 사용할 수 있습니다.",
+  "Couldn’t find: {target}": "찾지 못함: {target}",
+  "Couldn’t find: {target} ({reason})": "찾지 못함: {target} ({reason})",
+  "Check your OpenRouter API key.": "OpenRouter API 키를 확인하세요.",
+  "OpenRouter needs more credits.": "OpenRouter 크레딧이 부족합니다.",
+  "Jev rate limit reached. Try again shortly.":
+    "Jev 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+  "Jev timed out. Try again.":
+    "Jev 응답 시간이 초과되었습니다. 다시 시도하세요.",
+  "Jev request failed. Check your network and API key.":
+    "Jev 요청에 실패했습니다. 네트워크와 API 키를 확인하세요.",
+  "Invalid response from Jev.": "Jev의 응답이 올바르지 않습니다.",
+  "No answers from Jev.": "Jev에서 답변을 받지 못했습니다.",
+  "Add your OpenRouter API key in Settings.":
+    "설정에서 OpenRouter API 키를 추가하세요.",
 };
 
 const simplifiedChinese = {
@@ -874,6 +897,25 @@ const simplifiedChinese = {
     "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "本地模型超过 {seconds} 秒未回复。请换用更小的模型或缩短请求。",
+  // Jev connection (Windows)
+  "Let Jev decide": "由 Jev 判断",
+  "Jev risk threshold": "Jev 风险门槛",
+  "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
+    "Jev 会为每个需要审批的步骤评估风险，取值 0 到 1。达到或高于此值时，Opensky 会先询问你；低于此值时，直接执行而不询问。数值越低，询问越频繁。Jev 出错时，Opensky 会询问你。",
+  "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, Jev also gets each step that would need approval: the window image, the text or keys to enter and your typed request, up to 200 characters each. Jev never gets audio or control names. Change approval in Preferences.":
+    "OpenRouter 会向你的 API 账户收取费用。提示词、屏幕画面、语音片段和共享的控件名称可能会发送给第三方模型提供商。能按名称找到控件时，Opensky 直接点击它；找不到时，会通过 OpenRouter 把当前窗口的画面和目标描述发给 TypeSafe 的 Jev 模型。选择“由 Jev 判断”（此连接的默认设置）时，每个需要审批的步骤也会发给 Jev：窗口画面、要输入的文字或按键，以及你输入的请求，每项最多 200 个字符。Jev 不会收到音频或控件名称。可以在“偏好设置”中更改审批方式。",
+  "Jev is available on Windows only.": "Jev 仅支持 Windows。",
+  "Couldn’t find: {target}": "找不到：{target}",
+  "Couldn’t find: {target} ({reason})": "找不到：{target}（{reason}）",
+  "Check your OpenRouter API key.": "请检查你的 OpenRouter API 密钥。",
+  "OpenRouter needs more credits.": "OpenRouter 额度不足。",
+  "Jev rate limit reached. Try again shortly.":
+    "Jev 请求过于频繁。请稍后重试。",
+  "Jev timed out. Try again.": "Jev 响应超时。请重试。",
+  "Jev request failed. Check your network and API key.":
+    "Jev 请求失败。请检查网络和 API 密钥。",
+  "Invalid response from Jev.": "Jev 返回的结果无效。",
+  "No answers from Jev.": "Jev 没有给出答案。",
 };
 
 const traditionalChinese = {
@@ -1354,6 +1396,25 @@ const traditionalChinese = {
     "本機 Whisper 超過 {seconds} 秒仍未完成辨識。請縮短指令或改用較小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "本機模型超過 {seconds} 秒仍未回覆。請改用較小的模型或縮短請求。",
+  // Jev connection (Windows)
+  "Let Jev decide": "由 Jev 判斷",
+  "Jev risk threshold": "Jev 風險門檻",
+  "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
+    "Jev 會為每個需要核准的步驟評估風險，取值 0 到 1。達到或高於此值時，Opensky 會先詢問你；低於此值時，直接執行而不詢問。數值越低，詢問越頻繁。Jev 出錯時，Opensky 會詢問你。",
+  "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, Jev also gets each step that would need approval: the window image, the text or keys to enter and your typed request, up to 200 characters each. Jev never gets audio or control names. Change approval in Preferences.":
+    "OpenRouter 會向你的 API 帳戶收費。提示詞、螢幕畫面、語音片段和分享的控制項名稱可能會傳送給第三方模型供應商。能依名稱找到控制項時，Opensky 會直接點擊；找不到時，會透過 OpenRouter 把目前視窗的畫面和目標描述傳給 TypeSafe 的 Jev 模型。選擇「由 Jev 判斷」（此連線的預設值）時，每個需要核准的步驟也會傳給 Jev：視窗畫面、要輸入的文字或按鍵，以及你輸入的請求，每項最多 200 個字元。Jev 不會收到音訊或控制項名稱。可以在「偏好設定」中變更核准方式。",
+  "Jev is available on Windows only.": "Jev 僅支援 Windows。",
+  "Couldn’t find: {target}": "找不到：{target}",
+  "Couldn’t find: {target} ({reason})": "找不到：{target}（{reason}）",
+  "Check your OpenRouter API key.": "請檢查你的 OpenRouter API 金鑰。",
+  "OpenRouter needs more credits.": "OpenRouter 額度不足。",
+  "Jev rate limit reached. Try again shortly.":
+    "Jev 請求過於頻繁。請稍後再試。",
+  "Jev timed out. Try again.": "Jev 回應逾時。請重試。",
+  "Jev request failed. Check your network and API key.":
+    "Jev 請求失敗。請檢查網路和 API 金鑰。",
+  "Invalid response from Jev.": "Jev 傳回的結果無效。",
+  "No answers from Jev.": "Jev 沒有給出答案。",
 };
 
 const translations = {

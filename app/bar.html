@@ -132,6 +132,7 @@
             <option value="routerlive">Gemini Live · OpenRouter</option>
             <option value="api">OpenAI API · Realtime</option>
             <option value="openrouter">OpenRouter API</option>
+            <option value="jev" id="jevProvider">Jev · OpenRouter</option>
             <option value="trustedrouter">TrustedRouter API</option>
             <option value="vercel">Vercel AI Gateway</option>
             <option value="deepseek">DeepSeek API</option>
@@ -321,6 +322,7 @@
               <option value="all">Ask for sensitive actions</option>
               <option value="clicks">Ask for clicks only</option>
               <option value="never">Never ask</option>
+              <option value="jev" id="jevReview">Let Jev decide</option>
             </select>
           </label>
           <p id="reviewHint">
@@ -329,6 +331,33 @@
             without asking. “Never ask” also allows clicks. Numbered selections
             always require approval.
           </p>
+          <div id="jevRisk" hidden>
+            <label class="row" for="jevRiskNumber"
+              >Jev risk threshold
+              <span class="risk"
+                ><input
+                  type="range"
+                  id="jevRiskThreshold"
+                  min="0.05"
+                  max="0.95"
+                  step="0.05"
+                  aria-label="Jev risk threshold"
+                  aria-describedby="jevRiskHint" /><input
+                  type="number"
+                  id="jevRiskNumber"
+                  min="0.05"
+                  max="0.95"
+                  step="0.05"
+                  aria-describedby="jevRiskHint"
+              /></span>
+            </label>
+            <p id="jevRiskHint">
+              Jev rates each step that would need approval from 0 to 1. At or
+              above this value, Opensky asks you. Below it, the step runs
+              without asking. Lower values ask more often. If Jev fails, Opensky
+              asks.
+            </p>
+          </div>
           <label for="preferences">Custom instructions</label>
           <textarea
             id="preferences"

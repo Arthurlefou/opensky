@@ -4,6 +4,8 @@ const names = {
   gemini: "Google Gemini",
   routerlive: "OpenRouter",
   openrouter: "OpenRouter",
+  // Jev uses the OpenRouter key, credits and planning models.
+  jev: "OpenRouter",
   trustedrouter: "TrustedRouter",
   vercel: "Vercel AI Gateway",
   deepseek: "DeepSeek",
@@ -28,6 +30,8 @@ const descriptions = {
     "Choose a model that accepts images and tool calls. Your server receives prompts and screenshots on demand. Whisper keeps microphone audio on this computer.",
   openrouter:
     "OpenRouter bills your API account. Your prompts, screen images and voice clips may go to third-party model providers.",
+  // Keep in step with what app/jev.js sends to Jev.
+  jev: "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, Jev also gets each step that would need approval: the window image, the text or keys to enter and your typed request, up to 200 characters each. Jev never gets audio or control names. Change approval in Preferences.",
   trustedrouter:
     "TrustedRouter and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.",
   ollama:
@@ -125,7 +129,9 @@ function warning(text = "") {
 }
 function displayModel(provider, id) {
   $("activeModel").title = $("activeModel").textContent =
-    tr(names[provider]) + " · " + (id || tr("Automatic model"));
+    (provider === "jev" ? "Jev" : tr(names[provider])) +
+    " · " +
+    (id || tr("Automatic model"));
   $("identity").hidden = !$("settings").hidden;
 }
 function buttons() {
@@ -146,6 +152,7 @@ function buttons() {
       [
         "chatgpt",
         "openrouter",
+        "jev",
         "trustedrouter",
         "vercel",
         "deepseek",
@@ -348,8 +355,17 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       prefs.autoListen &&
       (id !== "chatgpt" || chatWhisper() === !!prefs.localVoice);
   $("controlOptions").hidden = id === "minicpm" || prefs.hypr || prefs.gnome;
-  if (!refresh)
-    $("shareControls").checked = prefs.provider === id && !!prefs.shareControls;
+  if (!refresh) {
+    // A newly chosen Jev connection proposes sharing control names and
+    // "Let Jev decide" (user-approved 2026-12-16). Saved choices come back.
+    $("shareControls").checked =
+      prefs.provider === id ? !!prefs.shareControls : id === "jev";
+    if (id === "jev")
+      $("reviewMode").value = prefs.provider === id ? prefs.reviewMode : "jev";
+    else if ($("reviewMode").value === "jev")
+      $("reviewMode").value = prefs.provider === id ? prefs.reviewMode : "all";
+  }
+  jevChoices();
   $("getKey").hidden = !cred || !!cred.env || id === "custom";
   if (!refresh) {
     remove = false;
@@ -388,7 +404,7 @@ async function loadProvider(login = false, detect = false, refresh = false) {
           ? tr("Paste your AI Gateway key")
           : id === "gemini"
             ? tr("Paste your Google AI Studio key")
-            : id === "openrouter" || id === "routerlive"
+            : id === "openrouter" || id === "routerlive" || id === "jev"
               ? "sk-or-…"
               : id === "trustedrouter"
                 ? "sk-tr-v1-…"
@@ -520,14 +536,34 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       return;
     }
   }
-  if (id === "openrouter" && !list.length) {
-    list = [{ id: prefs.defaults.openrouter, audio: true }];
+  if ((id === "openrouter" || id === "jev") && !list.length) {
+    list = [{ id: prefs.defaults[id], audio: true }];
     warning(
       tr("Could not load the OpenRouter catalog. Showing the default model."),
     );
   }
   populate(list);
 }
+// Jev is offered only on Windows, and "Let Jev decide" only with Jev.
+function jevChoices() {
+  const windows = prefs.platform === "win32";
+  $("jevProvider").hidden = $("jevProvider").disabled = !windows;
+  const jev = windows && selected() === "jev";
+  $("jevReview").hidden = $("jevReview").disabled = !jev;
+  if (!jev && $("reviewMode").value === "jev") $("reviewMode").value = "all";
+  $("jevRisk").hidden = $("reviewMode").value !== "jev";
+}
+$("reviewMode").onchange = jevChoices;
+// The slider and the number box show one threshold on a 0.05 step. A value
+// outside 0.05–0.95 is replaced by the slider's.
+function syncRisk(source) {
+  const steps = Math.round(Number(source.value) * 20);
+  if (steps >= 1 && steps <= 19)
+    $("jevRiskThreshold").value = $("jevRiskNumber").value = String(steps / 20);
+  else $("jevRiskNumber").value = $("jevRiskThreshold").value;
+}
+$("jevRiskThreshold").oninput = () => syncRisk($("jevRiskThreshold"));
+$("jevRiskNumber").onchange = () => syncRisk($("jevRiskNumber"));
 $("rescan").onclick = () =>
   chatWhisper() ? checkChatSpeech() : loadProvider(false, false, true);
 $("localGuide").onclick = () =>
@@ -708,6 +744,9 @@ async function openSettings(saved, reconnect = false) {
   $("preferences").value = prefs.preferences;
   $("slow").checked = prefs.slow;
   $("reviewMode").value = prefs.reviewMode;
+  $("jevRiskThreshold").value = $("jevRiskNumber").value = String(
+    prefs.jevRiskThreshold,
+  );
   $("autoListen").checked = prefs.autoListen;
   tabs("Connection");
   resizeBar();
@@ -765,6 +804,8 @@ async function save(listen) {
   }
   try {
     $("save").disabled = true;
+    // Enter can save before the number box reports its change.
+    syncRisk($("jevRiskNumber"));
     const requestedReview = $("reviewMode").value;
     prefs = await sky.invoke("save", {
       provider: id,
@@ -778,6 +819,7 @@ async function save(listen) {
       preferences: $("preferences").value,
       slow: $("slow").checked,
       reviewMode: requestedReview,
+      jevRiskThreshold: Number($("jevRiskThreshold").value),
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
