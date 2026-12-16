@@ -1,0 +1,297 @@
+# Jev 连接 实施计划
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**目标：** 在 Opensky（Windows）里新增"Jev · OpenRouter"连接和"Jev 判断"审批模式。规划模型给出目标描述，按名字查无障碍控件，查不到再让 Jev 看当前窗口截图定位，置信度不够就停下。
+
+**架构：** 新的 `JevRouter` 继承 `ChatCompletions`，只覆盖三个钩子：工具定义、系统提示、执行步骤。定位逻辑放在 `app/jev.js`。Jev 接口和图像几何分别放进两个小文件，便于单测。`Guard` 新增 `jev` 审批级别，通过注入的 `judge` 回调问 Jev 风险。
+
+**技术栈：** Electron、Node 24、CommonJS、`node:test`、仓库自带的 Prettier 配置。不新增依赖。
+
+**规格：** `docs/superpowers/specs/2026-12-16-jev-client-design.md`
+
+## 全局约束
+
+- 共享的 `commands.js` 里的 `tool` 和 `validate` 不改。Jev 用复制扩展的工具定义。
+- Jev 模型 ID 固定为 `typesafe/jev-1.14`，接口地址固定为 `https://openrouter.ai/api/v1/decisions`。不开放设置。
+- 定位门槛：`present ≥ 0.5` 且 `where.confidence ≥ 0.5`，作为 `app/jev.js` 的常量 `PRESENT_MIN`、`CONFIDENCE_MIN`。
+- 风险门槛 `config.jevRiskThreshold`：范围 0.05–0.95，步长 0.05，出厂默认 0.3。切换连接时不重置。
+- 发给 Jev 的图片：只发当前窗口；长边不超过 1568，任一边不小于 280（用黑边补足）；JPEG 质量 85。永远不发整屏。
+- Jev 请求超时 5000 ms，并跟随回合的 `AbortSignal`。不自动重试。
+- 风险判断出任何错误（失败、超时、格式不对）一律按"需要审批"处理。
+- 风险判断总是单独发一次请求，用 `Guard` 本次的提议帧，不和定位请求合并。这偏离了规格第 4 节"不增加延迟"的写法，规格已同步修改：每个需审批的步骤多出约 0.35 s，换来判断风险和对比截图用的是同一帧。
+- 只在 `win32` 提供 Jev 连接，不能破坏其他平台的测试。
+- 密钥复用 `routerSecret` / `OPENROUTER_API_KEY`。
+- 每个任务都要跑 `npm run check`。界面或 IPC 改动还要跑 `npm run smoke`。
+- 测试只用假驱动和合成数据，不用真实密钥、真实截图或真实桌面。
+
+## 重点审查
+
+以下情况规格隐含要求，但单看功能测试不一定覆盖。每条都在负责的任务里加了测试。
+
+1. 规划模型同时给 `target` 和坐标，或者夹带 `target` 以外的额外字段：以 `target` 为准，额外字段一律丢弃。定位后的步骤从白名单字段新建，不沿用模型给的对象。（任务 5）
+2. 前台窗口部分超出屏幕、最小化，或者是 Opensky 自己：窗口框会被裁到屏幕内，或返回 `null`；返回 `null` 时不调用 Jev，按"找不到"处理。（任务 2、任务 5）
+3. 同名控件不止一个（例如两个"关闭"）：不走按名字查找，改走 Jev，不猜。（任务 5）
+4. 用户在 Jev 请求进行中按停止或接管：请求立即放弃，这一步不执行。（任务 3、任务 5）
+5. Jev 返回的框落在补边区域、超出 0–1、宽或高为 0：按"找不到"处理。（任务 4、任务 5）
+
+---
+
+### 任务 1：给 `ChatCompletions` 加三个可覆盖的钩子（行为不变）
+
+**文件：**
+- 修改：`app/chat-completions.js`（`ask()` 中拼系统提示、拼 `tools`、执行 `act` 的三处）
+- 测试：`test/chat-completions.test.js`
+
+**接口：**
+- 产出（供任务 5 使用），均为 `ChatCompletions` 的实例方法：
+  - `toolDefinition() -> { name, description, parameters }`：默认返回 `commands.js` 的 `tool`。
+  - `systemPrompt() -> string`：默认返回 `instructions + "\n" + this.preferences`。
+  - `async runSteps(rawSteps, signal) -> string`：默认返回 `this.act(validate(rawSteps))`。
+
+- [ ] **步骤 1：写失败的测试** `subclass hooks receive raw steps and replace tool and prompt`
+  - 写一个 `CustomGateway` 子类，覆盖三个钩子，并记录调用。
+  - 假请求返回一次 `tool_calls`，`arguments` 为 `{"steps":[{"action":"click","target":"保存"}]}`。
+  - 断言 `runSteps` 收到的是原始数组：`steps[0].target === "保存"`，且没有经过 `validate`。
+  - 断言请求体里 `tools[0].function.parameters` 就是覆盖后的对象。
+  - 断言 `messages[0].content` 等于覆盖后的提示。
+- [ ] **步骤 2：** 运行 `node --test test/chat-completions.test.js`，预期新测试失败。
+- [ ] **步骤 3：** 在 `ask()` 中把三处硬编码分别换成 `this.systemPrompt()`、`this.toolDefinition()`、`await this.runSteps(parsed?.steps, turn.signal)`。`conversation()` 那条路径不动。
+- [ ] **步骤 4：** 运行 `node --test test/chat-completions.test.js`，再运行 `npm run check`，预期全部通过，已有测试不需要改。
+- [ ] **步骤 5：提交** `refactor: let chat-completions subclasses supply tool, prompt and step runner`
+
+### 任务 2：在无障碍快照里加窗口边框，并换算成 0–1000
+
+**文件：**
+- 修改：`app/controls/windows.js`
+  - C# 部分：`ActiveWindow` 新增 `public Box bounds`，在构造函数里取 `root.Current.BoundingRectangle`（物理像素）。新增类 `public sealed class Box { public double x, y, width, height; }`。
+  - JS 部分：`snapshotData()` 校验并透传 `bounds`。
+- 修改：`app/controls/map.js`，新增 `windowBox`。
+- 修改：`app/controls/guard.js`，`map()` 顺带记下 `this.lastWindow`。
+- 测试：`test/windows-controls.test.js`，新建 `test/window-box.test.js`。
+
+**接口：**
+- 产出：
+  - `snapshotData(value) -> { window, controls, bounds: {x,y,width,height} | null }`。`bounds` 缺失或无效时为 `null`，不让整个快照失效。
+  - `windowBox(snapshot, screenBounds) -> { x, y, w, h } | null`：0–1000 整屏坐标，已裁到屏幕内；裁剪后宽或高小于 5 时返回 `null`。
+  - `Guard#lastWindow`：最近一次 `map()` 得到的 `windowBox` 结果，初始为 `null`；`reset()` 时清空。
+
+- [ ] **步骤 1：写失败的测试**
+  - `test/windows-controls.test.js`：
+    - `snapshot keeps valid window bounds`：输入 `bounds:{x:211,y:150,width:1378,height:989}`，输出相同。
+    - `snapshot drops invalid bounds but keeps controls`：`width:0`、`NaN`、绝对值超过 1e6 时，`bounds === null`，`controls` 照常保留。
+  - `test/window-box.test.js`：
+    - 屏幕 `{x:0,y:0,width:2880,height:1800}`，窗口 `{211,150,1378,989}`，得到 `{x:73.3,y:83.3,w:478.5,h:549.4}`，精确到 0.1。
+    - 窗口一半在屏幕外时被裁剪。
+    - 完全在屏幕外时返回 `null`。
+    - `bounds` 为 `null` 时返回 `null`。
+- [ ] **步骤 2：** 运行 `node --test test/windows-controls.test.js test/window-box.test.js`，预期失败。
+- [ ] **步骤 3：** 实现上述三处改动。C# 部分照抄 `ControlInfo` 的字段写法。`Guard.map()` 改为：先取快照，再同时算出 `controlMap` 和 `windowBox`，把后者存到 `this.lastWindow`。
+- [ ] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。在本机用 PowerShell 跑一次 `test/verify-windows.ps1`（如果它覆盖快照），确认脚本仍能编译。
+- [ ] **步骤 5：提交** `feat: report active window bounds with the accessibility snapshot`
+
+### 任务 3：Jev 接口客户端 `app/jev-api.js`
+
+**文件：**
+- 新建：`app/jev-api.js`
+- 测试：`test/jev-api.test.js`
+
+**接口：**
+- 产出：
+  - `JEV_MODEL = "typesafe/jev-1.14"`、`JEV_ENDPOINT = "https://openrouter.ai/api/v1/decisions"`、`JEV_TIMEOUT = 5000`。
+  - `async askJev({ key, imageUrl, caption, questions, signal, request = fetch }) -> object`：`questions` 的形如 `{ present: {type:"noul", instructions}, where: {type:"box", instructions}, risky: {type:"noul", instructions} }`，可以只给其中几个。返回原始的 `answers` 对象。
+  - `parseProbability(answer) -> number | null`：取 `answer.noul`。
+  - `parseBox(answer) -> { box: {top,bottom,left,right}, confidence } | null`。
+
+- [ ] **步骤 1：写失败的测试**
+  - `sends one decisions request with image and questions`：断言请求 URL、`method POST`、`redirect:"error"`、`Authorization: Bearer k`，以及请求体的 `model`。断言 `state[1].image_url.url` 等于传入的 `imageUrl`。
+  - `aborts when the turn signal aborts`：外部 `AbortController.abort()` 后，promise 以 `AbortError` 拒绝，且只请求了一次。
+  - `maps HTTP 401/402/429 to fixed messages without echoing the body`：响应体里有 `"sk-or-secret"` 时，错误消息里不能出现它。
+  - `parseBox rejects` 以下情况，返回 `null`：
+    - 缺字段、非数字。
+    - `top >= bottom` 或 `left >= right`。
+    - 任一值小于 0 或大于 1。
+    - `confidence` 缺失或不在 0–1 之间。
+  - `parseProbability rejects` 非数字和超出 0–1 的值。
+- [ ] **步骤 2：** 运行 `node --test test/jev-api.test.js`，预期失败。
+- [ ] **步骤 3：** 实现。
+  - 用 `AbortSignal.any([signal, AbortSignal.timeout(JEV_TIMEOUT)])` 合并取消与超时。
+  - 错误文案沿用 `chat-completions.js` 里 `requestFailure` 的写法：只匹配已知原因，不输出原始错误。
+  - 请求头加 `X-Title: Opensky`。
+- [ ] **步骤 4：** 运行 `node --test test/jev-api.test.js`，预期通过。
+- [ ] **步骤 5：提交** `feat: add a minimal Jev decisions client`
+
+### 任务 4：图像几何与标记 `app/jev-image.js`
+
+**文件：**
+- 新建：`app/jev-image.js`
+- 测试：`test/jev-image.test.js`
+
+**接口：**
+- 产出：
+  - `fit(width, height) -> { scale, imageW, imageH, canvasW, canvasH, padX, padY }`：
+    - 先等比缩放到长边不超过 1568（不放大）。
+    - 任一边不足 280 时居中补黑边，补到 280。
+  - `toScreen(jevBox, fitInfo, windowBox) -> { x, y } | null`：
+    1. 取框中心，从画布坐标减去补边，再除以图片宽高，得到窗口内比例。
+    2. 中心落在补边区域时返回 `null`。
+    3. 换算成 0–1000 整屏坐标并四舍五入。
+  - `drawMarker(bgra, width, height, px, py) -> void`：在 BGRA 缓冲区上就地画红色 `(0,0,255,255)` 方框，3 px 粗，外框是以 `(px,py)` 为中心的 40×40；越界部分裁掉。
+  - `async prepareImage(dataUrl, { crop, marker } = {}) -> { url, fit }`：唯一依赖 Electron `nativeImage` 的函数。
+    - `crop` 是可选的 0–1000 窗口框，用于从整屏帧里裁出窗口；定位时传入的已是窗口截图，不需要再裁。
+    - `marker` 是窗口内的 0–1 坐标。
+    - 输出 JPEG 质量 85 的 data URL。
+
+- [ ] **步骤 1：写失败的测试**（`prepareImage` 不测）
+  - `fit(2756,1978)` 得到 `scale≈0.569`、`imageW=1568`、`padX=0`。
+  - `fit(1378,989)` 得到 `scale=1`、不补边。
+  - `fit(200,150)` 得到 `canvasW=280`、`canvasH=280`、`padX=40`、`padY=65`。
+  - `toScreen`：窗口 `{x:73.3,y:83.3,w:478.5,h:549.4}`、`fit` 不补边、框 `{left:.4,right:.6,top:.4,bottom:.6}`，得到 `{x:313,y:358}`。
+  - `toScreen`：中心落在补边区域时返回 `null`。
+  - `drawMarker`：4×4 以内的小图不会越界写入；中心像素保持原值，边框像素变红。
+- [ ] **步骤 2：** 运行 `node --test test/jev-image.test.js`，预期失败。
+- [ ] **步骤 3：** 实现。`prepareImage` 的流程：
+  1. `nativeImage.createFromDataURL` 解码；有 `crop` 时先调用 `crop()`。
+  2. `resize` 缩放。
+  3. 取 `toBitmap()` 得到位图。
+  4. 新建 `canvasW×canvasH` 的黑底缓冲区，把位图复制到补边偏移处。
+  5. 需要标记时调用 `drawMarker`。
+  6. `createFromBitmap` 后调用 `toJPEG(85)`。
+- [ ] **步骤 4：** 运行 `node --test test/jev-image.test.js`，预期通过。
+- [ ] **步骤 5：提交** `feat: add window image fitting and coordinate mapping for Jev`
+
+### 任务 5：`JevRouter` 与定位 `app/jev.js`
+
+**文件：**
+- 新建：`app/jev.js`
+- 测试：`test/jev.test.js`
+
+**接口：**
+- 使用：
+  - 任务 1 的三个钩子。
+  - 任务 3 的 `askJev`、`parseBox`、`parseProbability`。
+  - 任务 4 的 `fit`、`toScreen`、`prepareImage`。
+  - 构造函数回调里新增的两个（由任务 7 在 `main.js` 提供）：
+    - `scan: async () => ({ items, window })`：`items` 来自 `controlMap`，`window` 来自 `windowBox`。
+    - `crop: async (windowBox) => pngDataUrl`：即 `media("crop", box)`。
+- 产出：
+  - `class JevRouter extends OpenRouter`：`static label = "Jev"`。
+  - `PRESENT_MIN = 0.5`、`CONFIDENCE_MIN = 0.5`。
+  - `jevTool`：`tool` 的深拷贝；`steps.items.properties` 新增 `target: { type:"string", maxLength: 160, description: "What to click, as the user would name it. Prefer this over x,y." }`。
+  - `matchControl(items, target) -> item | null`：规范化规则为 NFKC、去首尾空格、合并空白、转小写、去掉结尾的"按钮/按鈕/button"；唯一相等才返回。
+  - `async resolve(rawSteps, signal) -> { steps, note }`：`note` 是给规划模型的说明文字，例如截断或找不到时的提示。
+  - `async judgeRisk({ step, item, frame, window, signal }) -> number | null`：任务 6 使用。
+
+- [ ] **步骤 1：写失败的测试**（用假的 `scan`、`crop`、`request`，`prepareImage` 通过构造参数注入假实现）
+  - `unique accessibility name becomes the control center`：`items` 含 `{name:"等于",role:"button",x:400,y:600}`，`target` 为"等于按钮"，结果是 `x:400,y:600`，且没有请求 Jev。
+  - `duplicate names fall through to Jev`：两个"关闭"时会调用 Jev。
+  - `Jev result above both thresholds becomes screen coordinates`：`present 0.9`、`confidence 0.7` 时，坐标与 `toScreen` 一致。
+  - `below threshold stops without acting`：`present 0.4`（另测 `confidence 0.45`）时，`act` 没有被调用，`done` 收到"找不到：…"。
+  - `no active window box never calls Jev`：`window: null` 时同上停止，且请求次数为 0。
+  - `target wins over model coordinates and extra fields are dropped`：输入 `{action:"click",target:"等于",x:1,y:1,risk:0}`，交给 `act` 的步骤只有 `action`、`x`、`y`，且坐标来自定位。
+  - `a Jev-located step ends the batch`：三步依次为按名字命中、走 Jev、按名字命中。`act` 只收到前两步，返回文本里含 `Steps 3–3 were not run`。
+  - `steps without target pass through unchanged`：例如 `press`、`type`，以及只给坐标的 `click`。
+  - `abort during Jev request runs nothing`。
+- [ ] **步骤 2：** 运行 `node --test test/jev.test.js`，预期失败。
+- [ ] **步骤 3：** 实现。要点：
+  - `systemPrompt()`：在父类提示后追加一句英文："For click, double_click and right_click give target (the control's visible name or a short description, in the user's language) instead of x,y."
+  - `runSteps(raw, signal)` 的流程：
+    1. 调用 `resolve`。
+    2. 有步骤找不到时：`this.done(this.tr?.("Couldn’t find: {target}", {target}) …)`，然后抛出一个让回合结束、但不当作错误的哨兵。父类的 `ask` 收到后直接返回。具体做法由实现者定，但必须保证 `done` 只被调用一次。
+    3. 否则执行 `this.act(validate(steps))`，并把 `note` 拼到结果后面。
+  - `resolve` 每批只调用一次 `scan()`，并在遇到第一个走 Jev 的步骤后截断这一批。
+- [ ] **步骤 4：** 运行 `node --test test/jev.test.js`，再运行 `npm run check`，预期通过。
+- [ ] **步骤 5：提交** `feat: add Jev connection that resolves click targets by name, then by Jev`
+
+### 任务 6：`jev` 审批级别
+
+**文件：**
+- 修改：`app/controls/guard.js`（`asks()` 和 `before()` 里调用它的地方）
+- 修改：`app/jev.js`（实现 `judgeRisk`）
+- 测试：`test/control-guard.test.js`、`test/jev.test.js`
+
+**接口：**
+- 使用：
+  - `Guard` 构造参数新增 `judge: async ({step,item,frame,window,signal}) => number|null` 和 `riskThreshold: () => number`。
+  - 任务 2 的 `Guard#lastWindow`。
+- 产出：
+  - `async asks(step, item, frame) -> boolean`：`before()` 里改为 `await this.asks(step, item, frame)`。在 `jev` 模式下，概率无效或调用抛错时返回 `true`，否则返回 `p >= riskThreshold()`。
+  - `JevRouter#judgeRisk`：
+    1. 用 `frame`（即 `Guard` 本次的提议帧，整屏 1440 JPEG）按 `window` 裁剪。
+    2. 点击类步骤用 `drawMarker` 在点击处画框。
+    3. 只问 `risky` 一题，指令为："执行这一步（{动作描述}）是否可能造成难以撤销或对外的影响，例如发送、删除、购买、发布、提交、更改账户或安全设置？用户原话：{text}"。
+    4. 返回概率。`window` 为 `null` 时返回 `null`。
+
+- [ ] **步骤 1：写失败的测试**
+  - `control-guard.test.js`：
+    - `jev mode asks when risk ≥ threshold`：`judge` 返回 0.3、门槛 0.3 时，弹审批。
+    - `jev mode skips review below threshold`：`judge` 返回 0.29 时不弹审批，但截图块对比照常进行，`patchMatches` 仍被调用。
+    - `jev mode asks on judge failure`：`judge` 抛错、返回 `null` 或 `NaN` 时都弹审批。
+    - `numbered selections and saved workflows still require review in jev mode`。
+    - `judge sees the same frame used for the patch comparison`：断言传给 `judge` 的 `frame` 与传给 `patchMatches` 的第一个参数是同一个对象。
+  - `jev.test.js`：
+    - `judgeRisk sends one risky question with the cropped window`：只请求一次，`questions` 只有 `risky`。
+- [ ] **步骤 2：** 运行 `node --test test/control-guard.test.js test/jev.test.js`，预期失败。
+- [ ] **步骤 3：** 实现。不在 `jev` 模式时，`judge` 绝不被调用，其他级别的行为保持不变（已有测试证明）。
+- [ ] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。
+- [ ] **步骤 5：提交** `feat: add a Jev-judged approval level with a user threshold`
+
+### 任务 7：连接注册、设置界面与 `main.js` 接线
+
+**文件：**
+- 修改：`app/providers.js`（`names`、`slots`、`variables`、`defaults`、`reviewModes`、`saveConfig`）
+- 修改：`app/main.js`
+  - `connect()`：在连接类表里加上 `jev`，补上缺少密钥时的提示，并传入 `scan`、`crop`。
+  - `new Guard(...)`：传入 `judge`、`riskThreshold`。
+  - 设置载荷：加上 `jevRiskThreshold`。
+  - 保存 `jev` 时：像 OpenRouter 一样设置 `routerAudio`。
+- 修改：`app/bar.html`
+  - 连接下拉框加 `<option value="jev">Jev · OpenRouter</option>`。
+  - 审批下拉框加 `<option value="jev">Let Jev decide</option>`。
+  - 新增门槛行 `#jevRiskThreshold`：`<input type="range" min="0.05" max="0.95" step="0.05">`，旁边配一个同步的 `<input type="number">`，再加一段说明文字。
+- 修改：`app/setup.js`
+  - 非 `win32` 时隐藏 `jev`。
+  - 选中 `jev` 时，模型目录沿用 OpenRouter 的。
+  - 第一次切到 `jev` 时，默认勾选"共享控件"。
+  - 门槛行只在审批级别为 `jev` 时显示。
+  - 保存时提交 `jevRiskThreshold`。
+- 修改：`app/i18n.js`，三个中文和韩文表都要加上新增的英文文案。
+- 测试：`test/provider-environment.test.js`（或新建 `test/jev-settings.test.js`）、`test/onboarding.test.js`
+
+**接口：**
+- 使用：任务 5 的 `JevRouter`，任务 6 的 `judgeRisk`。
+- 产出：
+  - `saveConfig(config, prefs, storage, env, platform = process.platform)` 新增以下规则：
+    - `platform !== "win32"` 时选择 `jev` 会抛错。
+    - 审批级别 `jev` 只在连接为 `jev` 时有效，否则回退到 `all`。
+    - 从别的连接切换到 `jev` 时，审批级别设为 `jev`，`shareControls` 设为 `true`。
+    - 从 `jev` 切到别的连接时，按原有规则回到 `all`。
+    - `jevRiskThreshold` 取规整到 0.05 倍数后的数字，范围 0.05–0.95；非法值保留原值，原值也没有时用 0.3。切换连接时不改它。
+
+- [ ] **步骤 1：写失败的测试**
+  - 上述每条规则各写一个测试，包括 `0.33` 规整为 `0.35`、`"abc"` 保留原值、`1` 被拒。
+  - 用 `onboarding.test.js` 已有的做法断言：设置界面在 `platform:"darwin"` 时没有 `jev` 选项，在 `win32` 时有。
+- [ ] **步骤 2：** 运行相关测试，预期失败。
+- [ ] **步骤 3：** 实现。`main.js` 里：
+  - `judge` 写成 `(p) => live?.judgeRisk ? live.judgeRisk(p) : null`。拿不到时返回 `null`，`Guard` 就会弹审批。
+  - `riskThreshold` 写成 `() => config.jevRiskThreshold ?? 0.3`。
+- [ ] **步骤 4：** 运行 `npm run check` 和 `npm run smoke`，预期通过。
+- [ ] **步骤 5：提交** `feat: offer the Jev connection and approval threshold in Settings`
+
+### 任务 8：文档与真机验证
+
+**文件：**
+- 修改：`SECURITY.md`
+  - "What leaves your computer?"表格加一行 Jev · OpenRouter。
+  - 新增一小节"Let Jev decide approvals"，写明：与上游"模型不能批准动作"规则的偏离、风险介于 `clicks` 和 `never` 之间、出错一律审批、想逐次确认就切回 `all`。
+- 修改：`docs/costs.md`、`docs/latency.md`，各加一行 Jev 的实测数字（来自规格中的试验结果）。
+
+- [ ] **步骤 1：** 写文档，然后检查链接能打开。
+- [ ] **步骤 2：** 运行 `npm run check` 和 `npm run smoke`，预期全部通过。
+- [ ] **步骤 3：提交** `docs: document the Jev connection and approval level`
+- [ ] **步骤 4：真机验证（先征得用户同意，用用户自己的密钥）**
+  - 确认 `video.videoWidth` 等于 2880，也就是视频流是物理分辨率；不是的话停下汇报。
+  - 用画图、计算器、设置各跑两条中文指令，例如"计算器上按 7 加 8 等于"和"打开夜间模式"。
+  - 记录：每步走的是按名字查找还是 Jev、每步耗时、弹了几次审批、有没有点错。
+  - 实测按名字查找（PowerShell）的中位耗时。超过 500 ms 就在汇报里单独提出，不在本计划里修改。
+- [ ] **步骤 5：** 把真机结果写进汇报，汇报内容包括：用户可见的效果、跑过的测试、未测的平台、剩余风险。
