@@ -49,16 +49,16 @@
   - `systemPrompt() -> string`：默认返回 `instructions + "\n" + this.preferences`。
   - `async runSteps(rawSteps, signal) -> string`：默认返回 `this.act(validate(rawSteps))`。
 
-- [ ] **步骤 1：写失败的测试** `subclass hooks receive raw steps and replace tool and prompt`
+- [x] **步骤 1：写失败的测试** `subclass hooks receive raw steps and replace tool and prompt`
   - 写一个 `CustomGateway` 子类，覆盖三个钩子，并记录调用。
   - 假请求返回一次 `tool_calls`，`arguments` 为 `{"steps":[{"action":"click","target":"保存"}]}`。
   - 断言 `runSteps` 收到的是原始数组：`steps[0].target === "保存"`，且没有经过 `validate`。
   - 断言请求体里 `tools[0].function.parameters` 就是覆盖后的对象。
   - 断言 `messages[0].content` 等于覆盖后的提示。
-- [ ] **步骤 2：** 运行 `node --test test/chat-completions.test.js`，预期新测试失败。
-- [ ] **步骤 3：** 在 `ask()` 中把三处硬编码分别换成 `this.systemPrompt()`、`this.toolDefinition()`、`await this.runSteps(parsed?.steps, turn.signal)`。`conversation()` 那条路径不动。
-- [ ] **步骤 4：** 运行 `node --test test/chat-completions.test.js`，再运行 `npm run check`，预期全部通过，已有测试不需要改。
-- [ ] **步骤 5：提交** `refactor: let chat-completions subclasses supply tool, prompt and step runner`
+- [x] **步骤 2：** 运行 `node --test test/chat-completions.test.js`，预期新测试失败。
+- [x] **步骤 3：** 在 `ask()` 中把三处硬编码分别换成 `this.systemPrompt()`、`this.toolDefinition()`、`await this.runSteps(parsed?.steps, turn.signal)`。`conversation()` 那条路径不动。
+- [x] **步骤 4：** 运行 `node --test test/chat-completions.test.js`，再运行 `npm run check`，预期全部通过，已有测试不需要改。
+- [x] **步骤 5：提交** `refactor: let chat-completions subclasses supply tool, prompt and step runner`
 
 ### 任务 2：在无障碍快照里加窗口边框，并换算成 0–1000
 

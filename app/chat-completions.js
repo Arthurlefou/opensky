@@ -123,7 +123,7 @@ class ChatCompletions {
       const dialogue =
         !audio && conversation(text, this.history, this.preferences);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
+        { role: "system", content: this.systemPrompt() },
         ...this.history,
       ];
       const prompt = audio
@@ -132,6 +132,7 @@ class ChatCompletions {
             input_audio: { format: "wav", data: audio.split(",")[1] },
           }
         : { type: "text", text };
+      const definition = this.toolDefinition();
       const seen = new Set();
       for (let i = 0; i < 20; i++) {
         this.arm();
@@ -174,9 +175,9 @@ class ChatCompletions {
                   {
                     type: "function",
                     function: {
-                      name: tool.name,
-                      description: tool.description,
-                      parameters: tool.parameters,
+                      name: definition.name,
+                      description: definition.description,
+                      parameters: definition.parameters,
                     },
                   },
                 ],
@@ -225,7 +226,7 @@ class ChatCompletions {
           dialogue ||
           message.tool_calls.length !== 1 ||
           !message.tool_calls[0]?.id ||
-          message.tool_calls[0].function?.name !== tool.name
+          message.tool_calls[0].function?.name !== definition.name
         )
           throw Error("Unsupported tool request.");
         const call = message.tool_calls[0];
@@ -238,7 +239,7 @@ class ChatCompletions {
         } catch {
           throw Error("Invalid tool arguments from " + label + ".");
         }
-        const result = await this.act(validate(parsed?.steps));
+        const result = await this.runSteps(parsed?.steps, turn.signal);
         if (turn.signal.aborted) return;
         messages.at(-1).content.splice(1);
         messages.push(message, {
@@ -256,6 +257,16 @@ class ChatCompletions {
           : e.message,
       );
     }
+  }
+  // Subclasses may replace the tool, the system prompt and how raw steps run.
+  toolDefinition() {
+    return tool;
+  }
+  systemPrompt() {
+    return instructions + "\n" + this.preferences;
+  }
+  async runSteps(rawSteps, signal) {
+    return this.act(validate(rawSteps));
   }
   failure(error) {
     const text = requestFailure(error);

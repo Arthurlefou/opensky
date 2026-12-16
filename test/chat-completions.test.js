@@ -311,3 +311,69 @@ test("a stream that outlasts the request deadline reports a timeout", async () =
   await client.ask("What is on screen?");
   assert.deepEqual(errors, ["Custom gateway 响应超时。请重试。"]);
 });
+
+test("subclass hooks receive raw steps and replace tool and prompt", async () => {
+  const parameters = {
+    type: "object",
+    properties: { steps: { type: "array" } },
+    required: ["steps"],
+  };
+  const calls = [],
+    bodies = [],
+    answers = [],
+    errors = [];
+  class HookedGateway extends CustomGateway {
+    toolDefinition() {
+      calls.push("toolDefinition");
+      return { name: "desktop", description: "Custom tool", parameters };
+    }
+    systemPrompt() {
+      calls.push("systemPrompt");
+      return "Custom prompt";
+    }
+    async runSteps(steps, signal) {
+      calls.push({ steps, signal });
+      return "Ran custom steps";
+    }
+  }
+  const replies = [
+    toolResponse('{"steps":[{"action":"click","target":"保存"}]}'),
+    Response.json({ choices: [{ message: { content: "Saved" } }] }),
+  ];
+  const client = new HookedGateway(
+    "sample",
+    {
+      baseUrl: "http://127.0.0.1:8081/v1",
+      model: "vision/model",
+      preferences: "",
+      arm() {},
+      cancel() {},
+      status() {},
+      frame: async () => "data:image/jpeg;base64,AA==",
+      act: assert.fail,
+      done: (text) => answers.push(text),
+      error: (message) => errors.push(message),
+    },
+    async (url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return replies.shift();
+    },
+  );
+  await client.ask("保存文件");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(answers, ["Saved"]);
+  const run = calls.find((call) => call.steps);
+  assert.deepEqual(run.steps, [{ action: "click", target: "保存" }]);
+  assert.equal(run.steps[0].target, "保存");
+  assert.ok(run.signal instanceof AbortSignal);
+  assert.deepEqual(bodies[0].tools[0].function, {
+    name: "desktop",
+    description: "Custom tool",
+    parameters,
+  });
+  assert.equal(bodies[0].messages[0].content, "Custom prompt");
+  assert.equal(
+    bodies[1].messages.find((m) => m.role === "tool").content,
+    "Ran custom steps",
+  );
+});
