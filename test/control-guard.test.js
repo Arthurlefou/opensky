@@ -25,6 +25,8 @@ function setup({
   press = () => true,
   matches = () => true,
   reviewMode,
+  judge,
+  riskThreshold,
 } = {}) {
   const events = [];
   const guard = new Guard({
@@ -52,6 +54,8 @@ function setup({
     showLabel: (s) => events.push(s),
     delay: noop,
     reviewMode,
+    judge,
+    riskThreshold,
   });
   return { guard, events };
 }
@@ -361,6 +365,247 @@ test("reducing model prompts never waives sensitive workflow approvals", async (
     assert(!events.includes("press"));
   }
 });
+
+// "Let Jev decide": the active window in physical pixels and the same box on
+// the 0–1000 screen (120 / 1200, 80 / 800, 600 / 1200, 400 / 800).
+const framed = {
+  ...view(button),
+  bounds: { x: 120, y: 80, width: 600, height: 400 },
+};
+const framedBox = { x: 100, y: 100, w: 500, h: 500 };
+// The "jev" level with a 0.3 threshold. `risk` stands in for Jev's answer.
+function judged({ risk = () => 0, ...options } = {}) {
+  const calls = [];
+  const judge = async (request) => {
+    calls.push(request);
+    return risk(request);
+  };
+  return {
+    calls,
+    ...setup({
+      snapshot: () => framed,
+      reviewMode: () => "jev",
+      judge,
+      riskThreshold: () => 0.3,
+      ...options,
+    }),
+  };
+}
+test("jev mode asks when risk ≥ threshold", async () => {
+  for (const answer of [0.3, 0.31, 1]) {
+    const { guard, events, calls } = judged({ risk: () => answer });
+    await guard.observe("before");
+    assert.deepEqual(await guard.before(click, noop), { pressed: true });
+    assert.deepEqual(events, ["ask", "press"], String(answer));
+    assert.equal(calls.length, 1);
+    const [{ step, item, frame, window, signal }] = calls;
+    assert.equal(step, click);
+    assert.equal(item.name, "Search");
+    assert.equal(frame, "before");
+    assert.deepEqual(window, framedBox);
+    assert.ok(signal instanceof AbortSignal);
+  }
+});
+test("jev mode skips review below threshold", async () => {
+  const { guard, events } = judged({ risk: () => 0.29 });
+  const compared = [];
+  guard.patchMatches = (a, b, step) => {
+    compared.push([a, b, step]);
+    return a === b;
+  };
+  await guard.observe("before");
+  assert.deepEqual(await guard.before(click, noop), { pressed: true });
+  assert.deepEqual(events, ["press"]);
+  assert.deepEqual(compared, [["before", "before", click]]);
+  // Without a review the target must still look as it did in the proposal.
+  const moved = judged({ screen: ["moved"] });
+  await moved.guard.observe("before");
+  await assert.rejects(moved.guard.before(click, noop), /target changed/);
+  assert.deepEqual(moved.events, []);
+});
+test("jev mode asks on judge failure", async () => {
+  const timeout = new DOMException(
+    "The operation was aborted due to timeout",
+    "TimeoutError",
+  );
+  // null, false, "0.1", [0.1] and the object all compare below 0.3.
+  for (const risk of [
+    () => {
+      throw Error("Jev request failed. Check your network and API key.");
+    },
+    () => Promise.reject(timeout),
+    () => null,
+    () => undefined,
+    () => NaN,
+    () => -0.1,
+    () => 1.5,
+    () => Infinity,
+    () => "0.1",
+    () => false,
+    () => [0.1],
+    () => ({ valueOf: () => 0 }),
+  ]) {
+    const { guard, events, calls } = judged({ risk, allow: false });
+    await guard.observe("before");
+    await assert.rejects(guard.before(click, noop), /cancelled/);
+    assert.deepEqual(events, ["ask"]);
+    assert.equal(calls.length, 1);
+  }
+  // Without a usable threshold, a window or a judge, Jev is not asked.
+  for (const options of [
+    { riskThreshold: undefined },
+    {
+      riskThreshold: () => {
+        throw Error("broken setting");
+      },
+    },
+    ...[NaN, null, "0.3", 0, 0.04, 0.96, 1, -1, Infinity].map((value) => ({
+      riskThreshold: () => value,
+    })),
+    { snapshot: () => view(button) },
+    { snapshot: () => null },
+    { judge: undefined },
+  ]) {
+    const { guard, events, calls } = judged({ ...options, allow: false });
+    await guard.observe("before");
+    await assert.rejects(guard.before(click, noop), /cancelled/);
+    assert.deepEqual(events, ["ask"]);
+    assert.equal(calls.length, 0);
+  }
+});
+test("numbered selections and saved workflows still require review in jev mode", async () => {
+  const numbered = judged({ allow: false });
+  // "Show numbers" reads the window, so Jev could be asked if allowed to.
+  const [item] = await numbered.guard.map();
+  await numbered.guard.select({ ...item, number: 1 });
+  await assert.rejects(numbered.guard.before(click, noop), /cancelled/);
+  assert.deepEqual(numbered.events, ["matches", "ask"]);
+  assert.equal(numbered.calls.length, 0);
+  for (const step of [
+    click,
+    { action: "press", text: "enter" },
+    { action: "type", text: "test" },
+  ]) {
+    const { guard, events, calls } = judged({ allow: false });
+    await guard.observe("before");
+    await assert.rejects(
+      guard.before(step, noop, { requireReview: true }),
+      /cancelled/,
+    );
+    assert.deepEqual(events, ["ask"]);
+    assert.equal(calls.length, 0);
+  }
+});
+test("judge sees the same frame used for the patch comparison", async () => {
+  // Without an observation the proposal comes from a fresh read.
+  for (const observed of [true, false]) {
+    const proposal = { frame: "proposal" };
+    const { guard, calls } = judged({ screen: observed ? [] : [proposal] });
+    const compared = [];
+    guard.patchMatches = (baseline) => {
+      compared.push(baseline);
+      return true;
+    };
+    if (observed) await guard.observe(proposal);
+    await guard.before(click, noop);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].frame, proposal);
+    assert.deepEqual(calls[0].window, framedBox);
+    assert.equal(compared[0], proposal);
+  }
+});
+test("a key step is judged on the window read with its own screen", async () => {
+  // A click can open another window. The next step must not crop the old one.
+  const windows = [
+    { x: 120, y: 80, width: 600, height: 400 },
+    { x: 600, y: 400, width: 480, height: 320 },
+  ];
+  const { guard, calls } = judged({
+    snapshot: () => ({ ...view(button), bounds: windows.shift() }),
+    screen: ["before", "after", "after"],
+  });
+  await guard.observe("before");
+  await guard.before(click, noop);
+  assert.match(await guard.after(click, true), /screen changed/);
+  await guard.before({ action: "type", text: "hello" }, noop);
+  assert.deepEqual(
+    calls.map(({ window }) => window),
+    [framedBox, { x: 500, y: 500, w: 400, h: 400 }],
+  );
+});
+test("only jev mode asks the judge, and only about reviewed steps", async () => {
+  const never = () => {
+    throw Error("Jev should not be asked.");
+  };
+  for (const reviewMode of [
+    undefined,
+    () => "all",
+    () => "clicks",
+    () => "never",
+    () => "bogus",
+  ])
+    for (const step of [click, { action: "type", text: "text" }]) {
+      const { guard, calls } = judged({ reviewMode, risk: never });
+      await guard.observe("before");
+      await guard.before(step, noop);
+      assert.equal(calls.length, 0);
+    }
+  for (const step of [
+    { action: "scroll", dy: 3 },
+    { action: "press", text: "tab" },
+    { action: "open", text: "Calculator" },
+  ]) {
+    const { guard, events, calls } = judged({ risk: never });
+    await guard.observe("before");
+    await guard.before(step, noop);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(events, []);
+  }
+});
+test(
+  "stop or takeover while Jev judges ends the step without review or input",
+  {
+    timeout: 5000,
+  },
+  async () => {
+    // Stop resets the guard while the request is pending.
+    for (const answer of [0.1, 0.9]) {
+      const { guard, events, calls } = judged({
+        risk: () => {
+          guard.reset();
+          return answer;
+        },
+      });
+      await guard.observe("before");
+      await assert.rejects(guard.before(click, noop), { name: "AbortError" });
+      assert.deepEqual(events, []);
+      assert.equal(calls[0].signal.aborted, true);
+    }
+    // Takeover is noticed while Jev decides, even if a judge ignores its signal.
+    for (const pending of [
+      (signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => resolve(0.9)),
+        ),
+      () => new Promise(() => {}),
+    ]) {
+      let took = false;
+      const takeover = async () => {
+        if (took) throw Error("Paused · You took control");
+      };
+      const { guard, events, calls } = judged({
+        risk: ({ signal }) => {
+          took = true;
+          return pending(signal);
+        },
+      });
+      await guard.observe("before");
+      await assert.rejects(guard.before(click, takeover), /You took control/);
+      assert.deepEqual(events, []);
+      assert.equal(calls[0].signal.aborted, true);
+    }
+  },
+);
 
 test("if an approved target changes, or a native press fails, never retry with the pointer", async () => {
   for (const options of [

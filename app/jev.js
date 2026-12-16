@@ -88,6 +88,34 @@ function checkBatch(rawSteps) {
 const notRun = (from, to) =>
   `Steps ${from}–${to} were not run. Check the new screen and plan them again.`;
 
+// Risk questions quote at most this many characters of any text.
+const TEXT_MAX = 200;
+const clip = (text) => Array.from(text).slice(0, TEXT_MAX).join("");
+
+// Describe only the step. Control names stay on this computer: they can hold
+// hidden text, can be misleading and may not be shared with models.
+function describe(step) {
+  const text = typeof step.text === "string" ? clip(step.text) : "";
+  switch (step.action) {
+    case "click":
+      return "单击红框处";
+    case "double_click":
+      return "双击红框处";
+    case "right_click":
+      return "右键单击红框处";
+    case "type":
+      return `输入文字“${text}”`;
+    case "press":
+      return `按键 ${text}`;
+    case "record":
+      return `录制屏幕 ${step.seconds} 秒`;
+    case "copy_region":
+      return "截取屏幕的一块区域，替换剪贴板内容";
+    default:
+      return String(step.action);
+  }
+}
+
 function notFound(tr, target, reason) {
   const say = (text, values = {}) =>
     tr?.(text, values) ??
@@ -107,6 +135,58 @@ class JevRouter extends OpenRouter {
   }
   systemPrompt() {
     return super.systemPrompt() + "\n" + targetHint;
+  }
+  // Keep typed words for the risk question. A spoken request reaches the
+  // planner as audio: Jev gets no words for it, and never the audio.
+  ask(text, audio, pending) {
+    this.said = !audio && typeof text === "string" ? clip(text.trim()) : "";
+    return super.ask(text, audio, pending);
+  }
+  // For the "Let Jev decide" approval level. Guard passes the frame it
+  // compares before input. Jev sees only the active window cut from it, with
+  // a click marked. Without a window or a click inside it nothing is sent.
+  // Guard asks the person on null and on any error.
+  async judgeRisk({ step, frame, window, signal }) {
+    signal?.throwIfAborted();
+    if (
+      !window ||
+      ![window.x, window.y, window.w, window.h].every(Number.isFinite) ||
+      window.w <= 0 ||
+      window.h <= 0
+    )
+      return null;
+    const click = clicks.includes(step?.action);
+    const options = { crop: window };
+    if (click) {
+      // The step is on the 0–1000 screen. The marker is 0–1 in the window.
+      const marker = {
+        x: (step.x - window.x) / window.w,
+        y: (step.y - window.y) / window.h,
+      };
+      if (!(marker.x >= 0 && marker.x <= 1 && marker.y >= 0 && marker.y <= 1))
+        return null;
+      options.marker = marker;
+    }
+    const image = await this.prepareImage(frame, options);
+    signal?.throwIfAborted();
+    const answers = await askJev({
+      key: this.key,
+      imageUrl: image.url,
+      caption: click
+        ? "当前窗口的截图。红框标出将要点击的位置。"
+        : "当前窗口的截图。",
+      questions: {
+        risky: {
+          type: "noul",
+          instructions:
+            `执行这一步（${describe(step)}）是否可能造成难以撤销或对外的影响，例如发送、删除、购买、发布、提交、更改账户或安全设置？` +
+            (this.said ? `用户原话：${this.said}` : ""),
+        },
+      },
+      signal,
+      request: this.request,
+    });
+    return parseProbability(answers.risky);
   }
   async runSteps(rawSteps, signal) {
     // ask() checks its turn just before this call, so this is the same turn.

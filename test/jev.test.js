@@ -89,6 +89,8 @@ function setup({
   scan,
   crop,
   prepareImage,
+  act,
+  replies = [toolReply(steps), textReply("完成")],
   tr: translator = tr,
 } = {}) {
   const log = {
@@ -101,7 +103,6 @@ function setup({
     crops: [],
     images: [],
   };
-  const replies = [toolReply(steps), textReply("完成")];
   const client = new JevRouter(
     "sample-key",
     {
@@ -114,7 +115,7 @@ function setup({
       frame: async () => FRAME,
       act: async (batch) => {
         log.acts.push(batch);
-        return "The screen changed.";
+        return act ? act(batch, client) : "The screen changed.";
       },
       done: (text) => log.answers.push(text),
       error: (message) => log.errors.push(message),
@@ -524,4 +525,167 @@ test("invalid targets and batches are rejected before any lookup", async () => {
   });
   assert.deepEqual(longest.errors, []);
   assert.equal(longest.jev.length, 1);
+});
+
+// Risk questions for the "Let Jev decide" approval level. A window box and a
+// click at its centre: (350 − 100) / 500 = 0.5 and (400 − 200) / 400 = 0.5.
+const riskWindow = { x: 100, y: 200, w: 500, h: 400 };
+const centreClick = { action: "click", x: 350, y: 400 };
+const riskReply = (noul) => Response.json({ answers: { risky: { noul } } });
+function judgeStep(
+  client,
+  step,
+  window = riskWindow,
+  signal = new AbortController().signal,
+) {
+  return client.judgeRisk({ step, item: null, frame: FRAME, window, signal });
+}
+// Guard asks the person either way: a rejection counts as no answer.
+const outcome = (promise) =>
+  promise.then(
+    (value) => value,
+    () => null,
+  );
+
+test("judgeRisk sends one risky question with the cropped window", async () => {
+  const risks = [];
+  const { client, log } = setup({
+    steps: [centreClick],
+    jev: () => riskReply(0.2),
+    act: async ([step], client) => {
+      risks.push(
+        await client.judgeRisk({
+          step,
+          item: control("隐藏的控件名", 350, 400),
+          frame: FRAME,
+          window: riskWindow,
+          signal: new AbortController().signal,
+        }),
+      );
+      return "The screen changed.";
+    },
+  });
+  await client.ask("删除这封邮件");
+  assert.deepEqual(risks, [0.2]);
+  assert.equal(log.jev.length, 1);
+  const { body, init } = log.jev[0];
+  assert.deepEqual(Object.keys(body.questions), ["risky"]);
+  assert.equal(body.questions.risky.type, "noul");
+  assert.match(body.questions.risky.instructions, /单击/);
+  assert.match(body.questions.risky.instructions, /用户原话：删除这封邮件/);
+  assert.equal(body.state[1].image_url.url, JEV_JPEG);
+  assert.equal(init.headers.Authorization, "Bearer sample-key");
+  assert.deepEqual(log.images, [
+    { url: FRAME, options: { crop: riskWindow, marker: { x: 0.5, y: 0.5 } } },
+  ]);
+  // Control names stay local even when the planner may see them.
+  assert.ok(!JSON.stringify(body).includes("隐藏的控件名"));
+});
+
+test("a spoken request sends Jev no words and never the audio", async () => {
+  const { client, log } = setup({
+    jev: () => riskReply(0.2),
+    replies: [
+      toolReply([centreClick]),
+      textReply("完成"),
+      toolReply([centreClick]),
+      textReply("完成"),
+    ],
+    act: async ([step], client) => {
+      await judgeStep(client, step);
+      return "The screen changed.";
+    },
+  });
+  await client.ask("删除这封邮件");
+  await client.ask(null, "data:audio/wav;base64,U1BPS0VO");
+  assert.equal(log.jev.length, 2);
+  assert.match(log.jev[0].body.questions.risky.instructions, /删除这封邮件/);
+  const spoken = JSON.stringify(log.jev[1].body);
+  assert.doesNotMatch(spoken, /用户原话|删除这封邮件/);
+  assert.ok(!spoken.includes("U1BPS0VO"));
+});
+
+test("judgeRisk sends nothing without a window or a click inside it", async () => {
+  for (const [step, window] of [
+    [centreClick, null],
+    [centreClick, { ...riskWindow, w: 0 }],
+    [{ action: "click", x: 99, y: 400 }, riskWindow],
+    [{ action: "double_click", x: 601, y: 400 }, riskWindow],
+    [{ action: "right_click", x: 350, y: 199 }, riskWindow],
+    [{ action: "click", x: 350, y: 601 }, riskWindow],
+    [{ action: "click" }, riskWindow],
+  ]) {
+    const { client, log } = setup({ jev: () => riskReply(0) });
+    assert.equal(await judgeStep(client, step, window), null);
+    assert.equal(log.images.length, 0);
+    assert.equal(log.jev.length, 0);
+  }
+});
+
+test("other steps are judged on the window without a marker", async () => {
+  const { client, log } = setup({ jev: () => riskReply(0.4) });
+  const typed = { action: "type", text: "字".repeat(250) };
+  assert.equal(await judgeStep(client, typed), 0.4);
+  const keys = { action: "press", text: "ctrl+enter" };
+  assert.equal(await judgeStep(client, keys), 0.4);
+  assert.deepEqual(log.images, [
+    { url: FRAME, options: { crop: riskWindow } },
+    { url: FRAME, options: { crop: riskWindow } },
+  ]);
+  const [typing, pressing] = log.jev.map(
+    ({ body }) => body.questions.risky.instructions,
+  );
+  assert.ok(typing.includes("字".repeat(200)));
+  assert.ok(!typing.includes("字".repeat(201)));
+  assert.match(pressing, /ctrl\+enter/);
+});
+
+test("judgeRisk gives Guard no probability for bad answers or failures", async () => {
+  for (const options of [
+    { jev: () => Response.json({ answers: {} }) },
+    { jev: () => Response.json({ answers: { risky: null } }) },
+    { jev: () => riskReply(1.5) },
+    { jev: () => riskReply("0.1") },
+    { jev: () => new Response("sk-or-secret", { status: 500 }) },
+    {
+      prepareImage: async () => {
+        throw Error("raw image failure");
+      },
+    },
+  ]) {
+    const { client } = setup(options);
+    assert.equal(await outcome(judgeStep(client, centreClick)), null);
+  }
+});
+
+test("a stopped judgment sends nothing and abandons its request", async () => {
+  const stopped = new AbortController();
+  stopped.abort();
+  const idle = setup({ jev: () => riskReply(0) });
+  assert.equal(
+    await outcome(
+      judgeStep(idle.client, centreClick, riskWindow, stopped.signal),
+    ),
+    null,
+  );
+  assert.equal(idle.log.images.length, 0);
+  assert.equal(idle.log.jev.length, 0);
+  // Stop while the request is out. A late answer is never used.
+  const controller = new AbortController();
+  const { client } = setup({
+    jev: (init) =>
+      new Promise((resolve, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => reject(init.signal.reason),
+          { once: true },
+        );
+        controller.abort();
+        setTimeout(() => resolve(riskReply(0)), 50);
+      }),
+  });
+  await assert.rejects(
+    judgeStep(client, centreClick, riskWindow, controller.signal),
+    { name: "AbortError" },
+  );
 });

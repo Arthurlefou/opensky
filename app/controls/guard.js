@@ -67,6 +67,8 @@ class Guard {
     showLabel,
     delay = wait,
     reviewMode = () => "all",
+    judge,
+    riskThreshold,
   }) {
     Object.assign(this, {
       access,
@@ -77,17 +79,91 @@ class Guard {
       showLabel,
       delay,
       reviewMode,
+      judge,
+      riskThreshold,
     });
     this.reset();
   }
-  asks(step, item) {
+  async asks(step, item, frame, check) {
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
     if (item?.number != null) return true;
     const mode = this.reviewMode();
     if (mode === "never") return false;
     if (mode === "clicks") return step.action.includes("click");
-    return true;
+    if (mode !== "jev") return true;
+    // "Let Jev decide" is an exception this fork's user approved: a model's
+    // estimate can waive the prompt. Doubt of any kind asks the person.
+    let limit;
+    try {
+      limit = this.riskThreshold();
+    } catch {
+      return true;
+    }
+    if (!(typeof limit === "number" && limit >= 0.05 && limit <= 0.95))
+      return true;
+    const risk = await this.judged(step, item, frame, check);
+    // null, false and strings compare as numbers. Accept only a probability.
+    return (
+      !(typeof risk === "number" && risk >= 0 && risk <= 1) || risk >= limit
+    );
+  }
+  // Jev answers over the network. Stop and takeover stay live meanwhile:
+  // either one abandons the request and throws, so no review or input
+  // follows. No window, no judge, an error or an abandoned answer gives null.
+  async judged(step, item, frame, check = async () => {}) {
+    const { signal } = this;
+    const current = this.observation;
+    // Crop the window read with this frame. A key step has not read one yet.
+    if (current?.frame !== frame) return null;
+    try {
+      await (current.map ??= this.map());
+    } catch {
+      return null;
+    }
+    signal.throwIfAborted();
+    const window = this.lastWindow;
+    if (!window || typeof this.judge !== "function") return null;
+    // Reading the controls can take a while. Recheck before Jev sees anything.
+    await check();
+    signal.throwIfAborted();
+    const controller = new AbortController();
+    const abandon = () => controller.abort();
+    signal.addEventListener("abort", abandon, { once: true });
+    let paused;
+    const poll = setInterval(
+      () =>
+        Promise.resolve()
+          .then(() => check())
+          .catch((error) => {
+            paused ??= { error };
+            controller.abort();
+          }),
+      35,
+    );
+    const abandoned = new Promise((resolve) =>
+      controller.signal.addEventListener("abort", () => resolve(null), {
+        once: true,
+      }),
+    );
+    let risk = null;
+    try {
+      // Even a judge that ignores its signal cannot hold the step.
+      risk = await Promise.race([
+        Promise.resolve().then(() =>
+          this.judge({ step, item, frame, window, signal: controller.signal }),
+        ),
+        abandoned,
+      ]);
+    } catch {
+      risk = null;
+    } finally {
+      clearInterval(poll);
+      signal.removeEventListener("abort", abandon);
+    }
+    signal.throwIfAborted();
+    if (paused) throw paused.error;
+    return risk;
   }
   reset(keepAccess = false) {
     this.controller?.abort();
@@ -188,7 +264,11 @@ class Guard {
     if (!frame) stale();
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
-    if (review && (requireReview || this.asks(step, item))) {
+    const ask =
+      review && (requireReview || (await this.asks(step, item, frame, check)));
+    // Asking Jev waits on the network. Stop may have come meanwhile.
+    signal.throwIfAborted();
+    if (ask) {
       if (!(await this.approve({ step, item, frame, signal })))
         throw Error("Action cancelled");
       signal.throwIfAborted();

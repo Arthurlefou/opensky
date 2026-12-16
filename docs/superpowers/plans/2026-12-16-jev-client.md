@@ -217,26 +217,38 @@
   - `Guard` 构造参数新增 `judge: async ({step,item,frame,window,signal}) => number|null` 和 `riskThreshold: () => number`。
   - 任务 2 的 `Guard#lastWindow`。
 - 产出：
-  - `async asks(step, item, frame) -> boolean`：`before()` 里改为 `await this.asks(step, item, frame)`。在 `jev` 模式下，概率无效或调用抛错时返回 `true`，否则返回 `p >= riskThreshold()`。
+  - `async asks(step, item, frame, check) -> boolean`：`before()` 里改为 `await this.asks(step, item, frame, check)`，返回后、进审批之前再检查一次是否已停止。在 `jev` 模式下，概率无效或调用抛错时返回 `true`，否则返回 `p >= riskThreshold()`。以下是用户 2026-12-16 批准的写法：
+    - 多出的 `check` 参数用来在等待期间发现接管：判断前先 `await check()`，等待期间每 35 ms 调用一次 `check()`。
+    - 停止或接管时放弃 Jev 请求并抛错，不弹审批，也不发输入。`judge` 不理会 `signal` 也拖不住这一步。
+    - 门槛不是 0.05–0.95 的数字、没有窗口框、没有 `judge` 时，不调用 `judge`，直接弹审批。
+    - 判断前先等本次控件表读完（输入、按键类步骤原本不等），窗口框和提议帧来自同一次读取。
+    - 不加兜底计时器，超时靠 `askJev` 的 5 s。
   - `JevRouter#judgeRisk`：
     1. 用 `frame`（即 `Guard` 本次的提议帧，整屏 1440 JPEG）按 `window` 裁剪。
-    2. 点击类步骤用 `drawMarker` 在点击处画框。
+    2. 点击类步骤用 `drawMarker` 在点击处画框（通过 `prepareImage` 的 `marker`，换算成窗口内的 0–1）。
     3. 只问 `risky` 一题，指令为："执行这一步（{动作描述}）是否可能造成难以撤销或对外的影响，例如发送、删除、购买、发布、提交、更改账户或安全设置？用户原话：{text}"。
-    4. 返回概率。`window` 为 `null` 时返回 `null`。
+    4. 返回概率。`window` 为 `null`、点击位置在窗口框外时返回 `null`，不发请求。
+    - 发给 Jev 的内容（用户 2026-12-16 批准）：
+      - 窗口截图，点击处画红框。
+      - 用户原话，只在有文字时发：`ask()` 记下打字的原文。这个连接的语音直接发给规划模型，没有转写，这时省掉这一句，绝不发音频。
+      - 动作描述，包括要输入的文字和按键。每段文字最多 200 字。
+      - 不发控件名。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
   - `control-guard.test.js`：
     - `jev mode asks when risk ≥ threshold`：`judge` 返回 0.3、门槛 0.3 时，弹审批。
     - `jev mode skips review below threshold`：`judge` 返回 0.29 时不弹审批，但截图块对比照常进行，`patchMatches` 仍被调用。
     - `jev mode asks on judge failure`：`judge` 抛错、返回 `null` 或 `NaN` 时都弹审批。
     - `numbered selections and saved workflows still require review in jev mode`。
     - `judge sees the same frame used for the patch comparison`：断言传给 `judge` 的 `frame` 与传给 `patchMatches` 的第一个参数是同一个对象。
+    - 按批准的写法另加：`a key step is judged on the window read with its own screen`、`only jev mode asks the judge, and only about reviewed steps`、`stop or takeover while Jev judges ends the step without review or input`。
   - `jev.test.js`：
     - `judgeRisk sends one risky question with the cropped window`：只请求一次，`questions` 只有 `risky`。
-- [ ] **步骤 2：** 运行 `node --test test/control-guard.test.js test/jev.test.js`，预期失败。
-- [ ] **步骤 3：** 实现。不在 `jev` 模式时，`judge` 绝不被调用，其他级别的行为保持不变（已有测试证明）。
-- [ ] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。
-- [ ] **步骤 5：提交** `feat: add a Jev-judged approval level with a user threshold`
+    - 按批准的发送内容另加：`a spoken request sends Jev no words and never the audio`、`judgeRisk sends nothing without a window or a click inside it`、`other steps are judged on the window without a marker`、`judgeRisk gives Guard no probability for bad answers or failures`、`a stopped judgment sends nothing and abandons its request`。
+- [x] **步骤 2：** 运行 `node --test test/control-guard.test.js test/jev.test.js`，预期失败。
+- [x] **步骤 3：** 实现。不在 `jev` 模式时，`judge` 绝不被调用，其他级别的行为保持不变（已有测试证明）。
+- [x] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。
+- [x] **步骤 5：提交** `feat: add a Jev-judged approval level with a user threshold`
 
 ### 任务 7：连接注册、设置界面与 `main.js` 接线
 
