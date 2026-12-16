@@ -103,7 +103,7 @@
   - `parseProbability(answer) -> number | null`：取 `answer.noul`。
   - `parseBox(answer) -> { box: {top,bottom,left,right}, confidence } | null`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
   - `sends one decisions request with image and questions`：断言请求 URL、`method POST`、`redirect:"error"`、`Authorization: Bearer k`，以及请求体的 `model`。断言 `state[1].image_url.url` 等于传入的 `imageUrl`。
   - `aborts when the turn signal aborts`：外部 `AbortController.abort()` 后，promise 以 `AbortError` 拒绝，且只请求了一次。
   - `maps HTTP 401/402/429 to fixed messages without echoing the body`：响应体里有 `"sk-or-secret"` 时，错误消息里不能出现它。
@@ -113,13 +113,13 @@
     - 任一值小于 0 或大于 1。
     - `confidence` 缺失或不在 0–1 之间。
   - `parseProbability rejects` 非数字和超出 0–1 的值。
-- [ ] **步骤 2：** 运行 `node --test test/jev-api.test.js`，预期失败。
-- [ ] **步骤 3：** 实现。
+- [x] **步骤 2：** 运行 `node --test test/jev-api.test.js`，预期失败。
+- [x] **步骤 3：** 实现。
   - 用 `AbortSignal.any([signal, AbortSignal.timeout(JEV_TIMEOUT)])` 合并取消与超时。
   - 错误文案沿用 `chat-completions.js` 里 `requestFailure` 的写法：只匹配已知原因，不输出原始错误。
   - 请求头加 `X-Title: Opensky`。
-- [ ] **步骤 4：** 运行 `node --test test/jev-api.test.js`，预期通过。
-- [ ] **步骤 5：提交** `feat: add a minimal Jev decisions client`
+- [x] **步骤 4：** 运行 `node --test test/jev-api.test.js`，预期通过。
+- [x] **步骤 5：提交** `feat: add a minimal Jev decisions client`
 
 ### 任务 4：图像几何与标记 `app/jev-image.js`
 
