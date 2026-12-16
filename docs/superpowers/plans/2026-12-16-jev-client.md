@@ -175,14 +175,14 @@
     - `scan: async () => ({ items, window })`：`items` 来自 `controlMap`，`window` 来自 `windowBox`。
     - `crop: async (windowBox) => pngDataUrl`：即 `media("crop", box)`。
 - 产出：
-  - `class JevRouter extends OpenRouter`：`static label = "Jev"`。
+  - `class JevRouter extends OpenRouter`：不另设 `label`，沿用 `OpenRouter` 的。规划模型出错时，提示里说的是 OpenRouter，和用户实际用的密钥一致（用户 2026-12-16 决定）。
   - `PRESENT_MIN = 0.5`、`CONFIDENCE_MIN = 0.5`。
   - `jevTool`：`tool` 的深拷贝；`steps.items.properties` 新增 `target: { type:"string", maxLength: 160, description: "What to click, as the user would name it. Prefer this over x,y." }`。
   - `matchControl(items, target) -> item | null`：规范化规则为 NFKC、去首尾空格、合并空白、转小写、去掉结尾的"按钮/按鈕/button"；唯一相等才返回。
-  - `async resolve(rawSteps, signal) -> { steps, note }`：`note` 是给规划模型的说明文字，例如截断或找不到时的提示。
+  - `async resolve(rawSteps, signal) -> { steps, note }`：`note` 是给规划模型的说明文字，例如截断或找不到时的提示。第一步就找不到时返回 `{ steps: null, missing, reason }`，`reason` 只会是 `askJev` 的固定文案之一。
   - `async judgeRisk({ step, item, frame, window, signal }) -> number | null`：任务 6 使用。
 
-- [ ] **步骤 1：写失败的测试**（用假的 `scan`、`crop`、`request`，`prepareImage` 通过构造参数注入假实现）
+- [x] **步骤 1：写失败的测试**（用假的 `scan`、`crop`、`request`，`prepareImage` 通过构造参数注入假实现）
   - `unique accessibility name becomes the control center`：`items` 含 `{name:"等于",role:"button",x:400,y:600}`，`target` 为"等于按钮"，结果是 `x:400,y:600`，且没有请求 Jev。
   - `duplicate names fall through to Jev`：两个"关闭"时会调用 Jev。
   - `Jev result above both thresholds becomes screen coordinates`：`present 0.9`、`confidence 0.7` 时，坐标与 `toScreen` 一致。
@@ -192,16 +192,18 @@
   - `a Jev-located step ends the batch`：三步依次为按名字命中、走 Jev、按名字命中。`act` 只收到前两步，返回文本里含 `Steps 3–3 were not run`。
   - `steps without target pass through unchanged`：例如 `press`、`type`，以及只给坐标的 `click`。
   - `abort during Jev request runs nothing`。
-- [ ] **步骤 2：** 运行 `node --test test/jev.test.js`，预期失败。
-- [ ] **步骤 3：** 实现。要点：
+  - `a target missing after earlier steps runs only those steps`（用户 2026-12-16 批准）：第 2 步找不到时，`act` 只收到第 1 步，结果文本说明第 2 步的目标没找到、第 2–3 步没有执行，`done` 没被调用，第 3 步不再请求 Jev。
+  - `Jev request failures add only the fixed reason`（用户 2026-12-16 决定）：401、402、429、超时、网络错误、非 JSON、缺 `answers` 时，`done` 收到"找不到：{target}（{原因}）"，原因经过 `tr`；其他错误只显示"找不到：{target}"。
+- [x] **步骤 2：** 运行 `node --test test/jev.test.js`，预期失败。
+- [x] **步骤 3：** 实现。要点：
   - `systemPrompt()`：在父类提示后追加一句英文："For click, double_click and right_click give target (the control's visible name or a short description, in the user's language) instead of x,y."
   - `runSteps(raw, signal)` 的流程：
     1. 调用 `resolve`。
-    2. 有步骤找不到时：`this.done(this.tr?.("Couldn’t find: {target}", {target}) …)`，然后抛出一个让回合结束、但不当作错误的哨兵。父类的 `ask` 收到后直接返回。具体做法由实现者定，但必须保证 `done` 只被调用一次。
-    3. 否则执行 `this.act(validate(steps))`，并把 `note` 拼到结果后面。
+    2. 第一步就找不到时：`this.done(this.tr?.("Couldn’t find: {target}", {target}) …)`，然后中止本回合的 `AbortController`，不抛哨兵。父类的 `ask` 看到回合已中止就直接返回：不再请求，不报错，`done` 只调用一次，不用改 `chat-completions.js`。如果 Jev 请求出错，而且错误是固定文案之一，改用 `"Couldn’t find: {target} ({reason})"`，原因也经过 `tr`。
+    3. 否则执行 `this.act(validate(steps))`，并把 `note` 拼到结果后面。第 N 步（N > 1）找不到时，`steps` 只含前面已定位好的步骤，`note` 说明第 N 步没找到、第 N 到 M 步没有执行。
   - `resolve` 每批只调用一次 `scan()`，并在遇到第一个走 Jev 的步骤后截断这一批。
-- [ ] **步骤 4：** 运行 `node --test test/jev.test.js`，再运行 `npm run check`，预期通过。
-- [ ] **步骤 5：提交** `feat: add Jev connection that resolves click targets by name, then by Jev`
+- [x] **步骤 4：** 运行 `node --test test/jev.test.js`，再运行 `npm run check`，预期通过。
+- [x] **步骤 5：提交** `feat: add Jev connection that resolves click targets by name, then by Jev`
 
 ### 任务 6：`jev` 审批级别
 
