@@ -67,6 +67,30 @@ function controlMap(snapshot, bounds) {
   return items;
 }
 
+// The window frame as a 0–1000 box on the whole screen, clipped to it.
+function windowBox(snapshot, screen) {
+  const frame = snapshot?.bounds;
+  if (
+    !frame ||
+    ![frame.x, frame.y, frame.width, frame.height].every(Number.isFinite) ||
+    ![screen?.x, screen?.y, screen?.width, screen?.height].every(
+      Number.isFinite,
+    ) ||
+    screen.width <= 0 ||
+    screen.height <= 0
+  )
+    return null;
+  const left = Math.max(frame.x, screen.x),
+    top = Math.max(frame.y, screen.y);
+  const right = Math.min(frame.x + frame.width, screen.x + screen.width),
+    bottom = Math.min(frame.y + frame.height, screen.y + screen.height);
+  const x = ((left - screen.x) * 1000) / screen.width,
+    y = ((top - screen.y) * 1000) / screen.height;
+  const w = ((right - left) * 1000) / screen.width,
+    h = ((bottom - top) * 1000) / screen.height;
+  return w < 5 || h < 5 ? null : { x, y, w, h };
+}
+
 function hints(items) {
   if (!items.length) return "";
   const rows = items
@@ -118,4 +142,12 @@ function findLabel(items, { label, button }) {
   });
   return matches.length === 1 ? matches[0] : null;
 }
-module.exports = { controlMap, hints, hit, pointTarget, findLabel, cleanName };
+module.exports = {
+  controlMap,
+  windowBox,
+  hints,
+  hit,
+  pointTarget,
+  findLabel,
+  cleanName,
+};

@@ -77,7 +77,36 @@ test("Windows returns only visible control metadata and filters sensitive labels
     ],
   });
   child.close();
-  assert.deepEqual(await result, snapshot);
+  assert.deepEqual(await result, { ...snapshot, bounds: null });
+});
+
+test("snapshot keeps valid window bounds", async () => {
+  const bounds = { x: 211, y: 150, width: 1378, height: 989 };
+  const child = bridge();
+  const result = child.adapter.snapshot();
+  child.send({ ...snapshot, bounds: { ...bounds, extra: "dropped" } });
+  child.close();
+  assert.deepEqual(await result, { ...snapshot, bounds });
+});
+
+test("snapshot drops invalid bounds but keeps controls", async () => {
+  const good = { x: 211, y: 150, width: 1378, height: 989 };
+  for (const bounds of [
+    { ...good, width: 0 },
+    { ...good, height: -3 },
+    { ...good, x: "NaN" },
+    { ...good, y: null },
+    { ...good, x: 2_000_000 },
+    { ...good, width: -1_000_001 },
+    "box",
+    [],
+  ]) {
+    const child = bridge();
+    const result = child.adapter.snapshot();
+    child.send({ ...snapshot, bounds });
+    child.close();
+    assert.deepEqual(await result, { ...snapshot, bounds: null });
+  }
 });
 
 test("Windows compares the entire control before acknowledging a press", async () => {

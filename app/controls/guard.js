@@ -1,5 +1,12 @@
 const { setTimeout: wait } = require("node:timers/promises");
-const { controlMap, hints, hit, pointTarget, findLabel } = require("./map");
+const {
+  controlMap,
+  windowBox,
+  hints,
+  hit,
+  pointTarget,
+  findLabel,
+} = require("./map");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -88,6 +95,7 @@ class Guard {
     // A numbered selection spans two commands and needs the original AX references.
     if (!keepAccess) this.access.close();
     this.observation = this.retry = this.cached = this.attempt = null;
+    this.lastWindow = null;
     this.unverified = false;
     this.unverifiedClick = false;
   }
@@ -96,8 +104,14 @@ class Guard {
   }
   map() {
     const bounds = this.bounds();
-    if (!bounds) return Promise.resolve([]);
-    return this.access.run("snapshot").then((s) => controlMap(s, bounds));
+    if (!bounds) {
+      this.lastWindow = null;
+      return Promise.resolve([]);
+    }
+    return this.access.run("snapshot").then((s) => {
+      this.lastWindow = windowBox(s, bounds);
+      return controlMap(s, bounds);
+    });
   }
   // Bind the review to the exact control shown, even when several have
   // the same name. Never replace it with a new snapshot at this position.

@@ -76,7 +76,7 @@
   - `windowBox(snapshot, screenBounds) -> { x, y, w, h } | null`：0–1000 整屏坐标，已裁到屏幕内；裁剪后宽或高小于 5 时返回 `null`。
   - `Guard#lastWindow`：最近一次 `map()` 得到的 `windowBox` 结果，初始为 `null`；`reset()` 时清空。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
   - `test/windows-controls.test.js`：
     - `snapshot keeps valid window bounds`：输入 `bounds:{x:211,y:150,width:1378,height:989}`，输出相同。
     - `snapshot drops invalid bounds but keeps controls`：`width:0`、`NaN`、绝对值超过 1e6 时，`bounds === null`，`controls` 照常保留。
@@ -85,10 +85,10 @@
     - 窗口一半在屏幕外时被裁剪。
     - 完全在屏幕外时返回 `null`。
     - `bounds` 为 `null` 时返回 `null`。
-- [ ] **步骤 2：** 运行 `node --test test/windows-controls.test.js test/window-box.test.js`，预期失败。
-- [ ] **步骤 3：** 实现上述三处改动。C# 部分照抄 `ControlInfo` 的字段写法。`Guard.map()` 改为：先取快照，再同时算出 `controlMap` 和 `windowBox`，把后者存到 `this.lastWindow`。
-- [ ] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。在本机用 PowerShell 跑一次 `test/verify-windows.ps1`（如果它覆盖快照），确认脚本仍能编译。
-- [ ] **步骤 5：提交** `feat: report active window bounds with the accessibility snapshot`
+- [x] **步骤 2：** 运行 `node --test test/windows-controls.test.js test/window-box.test.js`，预期失败。
+- [x] **步骤 3：** 实现上述三处改动。C# 部分照抄 `ControlInfo` 的字段写法。`Guard.map()` 改为：先取快照，再同时算出 `controlMap` 和 `windowBox`，把后者存到 `this.lastWindow`。
+- [x] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。在本机用 PowerShell 跑一次 `test/verify-windows.ps1`（如果它覆盖快照），确认脚本仍能编译。
+- [x] **步骤 5：提交** `feat: report active window bounds with the accessibility snapshot`
 
 ### 任务 3：Jev 接口客户端 `app/jev-api.js`
 

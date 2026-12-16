@@ -39,6 +39,10 @@ public sealed class ControlInfo {
   }
 }
 
+public sealed class Box {
+  public double x, y, width, height;
+}
+
 public sealed class ActiveWindow {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int pid);
@@ -51,6 +55,7 @@ public sealed class ActiveWindow {
   struct Pixel { public int x, y; }
 
   public string window;
+  public Box bounds;
   public List<ControlInfo> controls = new List<ControlInfo>();
   readonly IntPtr handle;
   readonly int owner, self;
@@ -83,6 +88,11 @@ public sealed class ActiveWindow {
       throw new InvalidOperationException();
     using (var app = Process.GetProcessById(owner))
       window = Identity(root, owner + ":" + app.StartTime.Ticks + ":" + handle);
+    // Physical pixels. An empty rectangle is infinite and would break the JSON.
+    var box = root.Current.BoundingRectangle;
+    if (!box.IsEmpty && !Double.IsInfinity(box.Width) && !Double.IsInfinity(box.Height) &&
+        !Double.IsNaN(box.X) && !Double.IsNaN(box.Y))
+      bounds = new Box { x = box.X, y = box.Y, width = box.Width, height = box.Height };
     cache.Add(AutomationElement.ControlTypeProperty);
     cache.Add(AutomationElement.ProcessIdProperty);
     cache.Add(AutomationElement.IsPasswordProperty);
@@ -249,6 +259,21 @@ function item(value) {
   return { id, name, role, x, y, width, height };
 }
 
+// The active window's frame in physical pixels. Bad bounds only drop the frame.
+function windowBounds(value) {
+  if (!value || typeof value !== "object") return null;
+  const { x, y, width, height } = value;
+  if (
+    ![x, y, width, height].every(
+      (n) => Number.isFinite(n) && Math.abs(n) <= 1_000_000,
+    ) ||
+    width < 1 ||
+    height < 1
+  )
+    return null;
+  return { x, y, width, height };
+}
+
 function snapshotData(value) {
   if (
     !token(value?.window) ||
@@ -258,7 +283,11 @@ function snapshotData(value) {
     return null;
   const controls = value.controls.map(item).filter(Boolean);
   if (new Set(controls.map((c) => c.id)).size !== controls.length) return null;
-  return { window: value.window, controls };
+  return {
+    window: value.window,
+    controls,
+    bounds: windowBounds(value.bounds),
+  };
 }
 
 function sameTarget(reply, window, expected) {
