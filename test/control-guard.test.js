@@ -473,6 +473,20 @@ test("jev mode asks on judge failure", async () => {
     assert.equal(calls.length, 0);
   }
 });
+test("jev mode reviews every typing step without asking Jev", async () => {
+  // The planner writes the text after reading the screen, so the text could
+  // argue its own case to Jev. The person sees it first (user-approved
+  // 2026-12-17). Even a risk of 0 cannot waive this review.
+  for (const allow of [false, true]) {
+    const { guard, events, calls } = judged({ risk: () => 0, allow });
+    await guard.observe("before");
+    const typing = guard.before({ action: "type", text: "hello" }, noop);
+    if (allow) assert.deepEqual(await typing, { frame: "before" });
+    else await assert.rejects(typing, /cancelled/);
+    assert.deepEqual(events, ["ask"]);
+    assert.equal(calls.length, 0);
+  }
+});
 test("numbered selections and saved workflows still require review in jev mode", async () => {
   const numbered = judged({ allow: false });
   // "Show numbers" reads the window, so Jev could be asked if allowed to.
@@ -527,7 +541,7 @@ test("a key step is judged on the window read with its own screen", async () => 
   await guard.observe("before");
   await guard.before(click, noop);
   assert.match(await guard.after(click, true), /screen changed/);
-  await guard.before({ action: "type", text: "hello" }, noop);
+  await guard.before({ action: "press", text: "enter" }, noop);
   assert.deepEqual(
     calls.map(({ window }) => window),
     [framedBox, { x: 500, y: 500, w: 400, h: 400 }],

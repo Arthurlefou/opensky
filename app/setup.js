@@ -31,7 +31,7 @@ const descriptions = {
   openrouter:
     "OpenRouter bills your API account. Your prompts, screen images and voice clips may go to third-party model providers.",
   // Keep in step with what app/jev.js sends to Jev.
-  jev: "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, Jev also gets each step that would need approval: the window image, the text or keys to enter and your typed request, up to 200 characters each. Jev never gets audio or control names. Change approval in Preferences.",
+  jev: "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, typing always asks you first. Jev judges the other steps that would need approval and gets the window image, any keys to press and your typed request, up to 200 characters. Jev never gets the text to type, audio or control names. Change approval in Preferences.",
   trustedrouter:
     "TrustedRouter and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.",
   ollama:

@@ -88,14 +88,16 @@ function checkBatch(rawSteps) {
 const notRun = (from, to) =>
   `Steps ${from}–${to} were not run. Check the new screen and plan them again.`;
 
-// Risk questions quote at most this many characters of any text.
+// Risk questions quote at most this many characters of the person's words
+// or of key names.
 const TEXT_MAX = 200;
 const clip = (text) => Array.from(text).slice(0, TEXT_MAX).join("");
 
 // Describe only the step. Control names stay on this computer: they can hold
-// hidden text, can be misleading and may not be shared with models.
+// hidden text, can be misleading and may not be shared with models. Text to
+// type is never quoted either: the planner writes it after reading the
+// screen, and it could rewrite the question.
 function describe(step) {
-  const text = typeof step.text === "string" ? clip(step.text) : "";
   switch (step.action) {
     case "click":
       return "单击红框处";
@@ -104,9 +106,10 @@ function describe(step) {
     case "right_click":
       return "右键单击红框处";
     case "type":
-      return `输入文字“${text}”`;
+      return "输入一段文字";
     case "press":
-      return `按键 ${text}`;
+      // Validation allows only key names here, such as ctrl+enter.
+      return `按键 ${typeof step.text === "string" ? clip(step.text) : ""}`;
     case "record":
       return `录制屏幕 ${step.seconds} 秒`;
     case "copy_region":
@@ -145,9 +148,11 @@ class JevRouter extends OpenRouter {
   // For the "Let Jev decide" approval level. Guard passes the frame it
   // compares before input. Jev sees only the active window cut from it, with
   // a click marked. Without a window or a click inside it nothing is sent.
+  // Typing is never sent: Guard asks the person about every typing step.
   // Guard asks the person on null and on any error.
   async judgeRisk({ step, frame, window, signal }) {
     signal?.throwIfAborted();
+    if (step?.action === "type") return null;
     if (
       !window ||
       ![window.x, window.y, window.w, window.h].every(Number.isFinite) ||

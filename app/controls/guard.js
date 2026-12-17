@@ -94,6 +94,9 @@ class Guard {
     if (mode !== "jev") return true;
     // "Let Jev decide" is an exception this fork's user approved: a model's
     // estimate can waive the prompt. Doubt of any kind asks the person.
+    // The planner writes text to type after reading the screen, so that text
+    // could talk Jev down. Typing is always reviewed (user-approved 2026-12-17).
+    if (step.action === "type") return true;
     let limit;
     try {
       limit = this.riskThreshold();

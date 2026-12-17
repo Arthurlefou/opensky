@@ -250,6 +250,9 @@
 - [x] **步骤 4：** 运行步骤 2 的命令，再运行 `npm run check`，预期通过。
 - [x] **步骤 5：提交** `feat: add a Jev-judged approval level with a user threshold`
 
+**后续修正（2026-12-17，用户批准）：**
+- 修法 C：提交后的自动安全审查发现，要输入的文字是规划模型看过屏幕后写的，原样放进风险问题，屏幕上的内容就能借它改写题目，让 Jev 低估风险。改为：`jev` 模式下 `type` 步骤一律弹审批，不调用 `judge`；`judgeRisk` 遇到 `type` 返回 `null`，不发请求；动作描述里不再出现要输入的文字（取代上面"动作描述，包括要输入的文字和按键"一条）。点击、按键、录屏、复制区域仍由 Jev 判断，用户打字的原话照旧发送。设置界面的连接说明、三种语言的翻译和规格第 4、5 节同步修改。测试：`jev mode reviews every typing step without asking Jev`、`judgeRisk never sends text to type`、`a request to Jev never carries the text to type`。
+
 ### 任务 7：连接注册、设置界面与 `main.js` 接线
 
 **文件：**

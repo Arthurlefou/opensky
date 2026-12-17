@@ -449,6 +449,9 @@ test("the Jev notice says what Jev receives in every UI language", async () => {
     /up to 200 characters/,
     /typed request/,
     /control names/,
+    // Typing is reviewed by the person and its text never goes to Jev.
+    /typing always asks you first/,
+    /never gets the text to type/,
   ])
     assert.match(notices.en, fact);
   for (const locale of ["ko", "zh-Hans", "zh-Hant"]) {
