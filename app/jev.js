@@ -174,24 +174,32 @@ class JevRouter extends OpenRouter {
     }
     const image = await this.prepareImage(frame, options);
     signal?.throwIfAborted();
-    const answers = await askJev({
-      key: this.key,
-      imageUrl: image.url,
-      caption: click
-        ? "当前窗口的截图。红框标出将要点击的位置。"
-        : "当前窗口的截图。",
-      questions: {
-        risky: {
-          type: "noul",
-          instructions:
-            `执行这一步（${describe(step)}）是否可能造成难以撤销或对外的影响，例如发送、删除、购买、发布、提交、更改账户或安全设置？` +
-            (this.said ? `用户原话：${this.said}` : ""),
+    // The bar says why the step waits, from the request to its answer, error
+    // or timeout. Stop and takeover abort the signal and show their own
+    // status, so they get no end call that would overwrite it.
+    this.judging?.(true, step);
+    try {
+      const answers = await askJev({
+        key: this.key,
+        imageUrl: image.url,
+        caption: click
+          ? "当前窗口的截图。红框标出将要点击的位置。"
+          : "当前窗口的截图。",
+        questions: {
+          risky: {
+            type: "noul",
+            instructions:
+              `执行这一步（${describe(step)}）是否可能造成难以撤销或对外的影响，例如发送、删除、购买、发布、提交、更改账户或安全设置？` +
+              (this.said ? `用户原话：${this.said}` : ""),
+          },
         },
-      },
-      signal,
-      request: this.request,
-    });
-    return parseProbability(answers.risky);
+        signal,
+        request: this.request,
+      });
+      return parseProbability(answers.risky);
+    } finally {
+      if (!signal?.aborted) this.judging?.(false, step);
+    }
   }
   async runSteps(rawSteps, signal) {
     // ask() checks its turn just before this call, so this is the same turn.

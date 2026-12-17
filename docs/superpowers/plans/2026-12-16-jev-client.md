@@ -252,6 +252,7 @@
 
 **后续修正（2026-12-17，用户批准）：**
 - 修法 C：提交后的自动安全审查发现，要输入的文字是规划模型看过屏幕后写的，原样放进风险问题，屏幕上的内容就能借它改写题目，让 Jev 低估风险。改为：`jev` 模式下 `type` 步骤一律弹审批，不调用 `judge`；`judgeRisk` 遇到 `type` 返回 `null`，不发请求；动作描述里不再出现要输入的文字（取代上面"动作描述，包括要输入的文字和按键"一条）。点击、按键、录屏、复制区域仍由 Jev 判断，用户打字的原话照旧发送。设置界面的连接说明、三种语言的翻译和规格第 4、5 节同步修改。测试：`jev mode reviews every typing step without asking Jev`、`judgeRisk never sends text to type`、`a request to Jev never carries the text to type`。
+- 状态提示：Jev 判断风险时，悬浮条显示 "Jev is checking this step…"（中文、韩文已翻译），从请求发出到拿到答复、出错或超时为止，之后换回这一步自己的状态（例如 "double click…"）。停止和接管时不再改状态，由停止和暂停的提示取代。没有发请求时（打字、没有窗口框、点击在窗口外、图像准备失败）不显示。实现：`JevRouter` 新增回调 `judging(active, step)`，只有 Jev 连接由 `main.js` 传入，走现有的 `status` 通道，不新开 IPC。测试：`the bar hears when a risk request starts and ends`、`after stop or takeover the bar is theirs`、`nothing is shown when nothing is sent`、`while Jev judges a step the bar says so, then shows the step again`。
 
 ### 任务 7：连接注册、设置界面与 `main.js` 接线
 

@@ -638,6 +638,73 @@ test("Guard asks the live Jev connection to judge risk, else nobody", async () =
   assert.equal(await main.guard.judge(proposal), null);
 });
 
+test("while Jev judges a step the bar says so, then shows the step again", async () => {
+  // The real Guard, main.js wiring and JevRouter. Only the image and the
+  // network are fake. The double-click is inside the window box.
+  const frame = "data:image/jpeg;base64,RlJBTUU=";
+  const step = { action: "double_click", x: 350, y: 320 };
+  const connected = (respond) => {
+    const main = loadMain({ config: jevConfig() });
+    const live = main.connect();
+    live.prepareImage = async () => ({ url: "data:image/jpeg;base64,SkVW" });
+    live.request = (url, init) => respond(init, main);
+    main.guard.observation = { frame, map: Promise.resolve([]) };
+    main.guard.lastWindow = window;
+    return { main, live };
+  };
+  const shown = (main) =>
+    main.sent
+      .filter(([channel, name]) => channel === "ui" && name === "status")
+      .map(([, , text]) => text);
+  const pending = (init) =>
+    new Promise((resolve, reject) =>
+      init.signal.addEventListener("abort", () => reject(init.signal.reason), {
+        once: true,
+      }),
+    );
+  // An answer or an error: the step's own status comes back.
+  for (const respond of [
+    () => Response.json({ answers: { risky: { noul: 0.2 } } }),
+    () => new Response("", { status: 500 }),
+  ]) {
+    const { main } = connected(respond);
+    await main.guard.judged(step, null, frame, async () => {});
+    assert.deepEqual(shown(main), [
+      "Jev is checking this step…",
+      "double click…",
+    ]);
+  }
+  // Stop shows its own status. The abandoned request adds nothing.
+  const stopped = connected((init, main) => {
+    main.stop();
+    return pending(init);
+  }).main;
+  await assert.rejects(
+    stopped.guard.judged(step, null, frame, async () => {}),
+    {
+      name: "AbortError",
+    },
+  );
+  assert.equal(shown(stopped)[0], "Jev is checking this step…");
+  assert.equal(shown(stopped).at(-1), "");
+  assert.ok(!shown(stopped).includes("double click…"));
+  // Takeover: nothing restores the step, and the provider reports the pause.
+  let out = false;
+  const taken = connected((init) => {
+    out = true;
+    return pending(init);
+  });
+  await assert.rejects(
+    taken.main.guard.judged(step, null, frame, async () => {
+      if (out) throw Error("Paused · You took control");
+    }),
+    /You took control/,
+  );
+  assert.deepEqual(shown(taken.main), ["Jev is checking this step…"]);
+  taken.live.fail("Paused · You took control");
+  assert.equal(shown(taken.main).at(-1), "Paused · You took control");
+});
+
 test("Guard and Settings get a valid risk threshold", () => {
   const main = loadMain({ config: jevConfig() });
   for (const [saved, used] of [
@@ -683,6 +750,7 @@ test("Jev's settings text and messages are translated", () => {
   for (const text of [
     "Let Jev decide",
     "Jev risk threshold",
+    "Jev is checking this step…",
     "Jev is available on Windows only.",
     "Couldn’t find: {target}",
     "Couldn’t find: {target} ({reason})",

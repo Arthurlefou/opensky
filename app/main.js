@@ -186,6 +186,8 @@ let config = {},
 const ui = (name, data) =>
   bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
 const status = (text) => ui("status", text);
+// The status shown while a step runs, such as "double click…".
+const doing = (action) => tr(action.replaceAll("_", " ") + "…");
 const primary = () => screen.getPrimaryDisplay();
 // On GNOME the person picks which display to share.
 const shared = () => {
@@ -759,7 +761,7 @@ async function execute(steps, localOnly, resolveStep) {
     let observed;
     if (!["label", "line", "box", "open", "record"].includes(a))
       observed = await check();
-    status(tr(a.replaceAll("_", " ") + "…"));
+    status(doing(a));
     // Approval may move the pointer. Preserve the original destination for
     // model clicks that omitted a position. Explicit built-in commands keep
     // their existing behavior, including the local scroll shortcut.
@@ -1023,6 +1025,11 @@ function connect() {
             window: guard.lastWindow,
           }),
           crop: (box) => media("crop", box),
+          // While Jev judges a step, say so. Afterwards show the step again.
+          judging: (active, step) =>
+            status(
+              active ? tr("Jev is checking this step…") : doing(step.action),
+            ),
         }
       : {}),
     speed: config.speed,

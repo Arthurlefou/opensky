@@ -398,6 +398,7 @@ const korean = {
   // Jev connection (Windows)
   "Let Jev decide": "Jev가 판단",
   "Jev risk threshold": "Jev 위험 기준값",
+  "Jev is checking this step…": "Jev가 이 단계를 판단하는 중…",
   "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
     "Jev가 승인이 필요한 각 단계의 위험도를 0에서 1 사이로 평가합니다. 이 값 이상이면 Opensky가 확인을 요청하고, 미만이면 묻지 않고 실행합니다. 값이 낮을수록 더 자주 묻습니다. Jev가 실패하면 Opensky가 확인을 요청합니다.",
   "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, typing always asks you first. Jev judges the other steps that would need approval and gets the window image, any keys to press and your typed request, up to 200 characters. Jev never gets the text to type, audio or control names. Change approval in Preferences.":
@@ -900,6 +901,7 @@ const simplifiedChinese = {
   // Jev connection (Windows)
   "Let Jev decide": "由 Jev 判断",
   "Jev risk threshold": "Jev 风险门槛",
+  "Jev is checking this step…": "Jev 正在判断这一步…",
   "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
     "Jev 会为每个需要审批的步骤评估风险，取值 0 到 1。达到或高于此值时，Opensky 会先询问你；低于此值时，直接执行而不询问。数值越低，询问越频繁。Jev 出错时，Opensky 会询问你。",
   "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, typing always asks you first. Jev judges the other steps that would need approval and gets the window image, any keys to press and your typed request, up to 200 characters. Jev never gets the text to type, audio or control names. Change approval in Preferences.":
@@ -1399,6 +1401,7 @@ const traditionalChinese = {
   // Jev connection (Windows)
   "Let Jev decide": "由 Jev 判斷",
   "Jev risk threshold": "Jev 風險門檻",
+  "Jev is checking this step…": "Jev 正在判斷這一步…",
   "Jev rates each step that would need approval from 0 to 1. At or above this value, Opensky asks you. Below it, the step runs without asking. Lower values ask more often. If Jev fails, Opensky asks.":
     "Jev 會為每個需要核准的步驟評估風險，取值 0 到 1。達到或高於此值時，Opensky 會先詢問你；低於此值時，直接執行而不詢問。數值越低，詢問越頻繁。Jev 出錯時，Opensky 會詢問你。",
   "OpenRouter bills your API account. Your prompts, screen images, voice clips and shared control names may go to third-party model providers. Opensky clicks a control by its name when one matches. Otherwise Jev, a TypeSafe model reached through OpenRouter, gets an image of the active window and a description of the target. With “Let Jev decide”, the default here, typing always asks you first. Jev judges the other steps that would need approval and gets the window image, any keys to press and your typed request, up to 200 characters. Jev never gets the text to type, audio or control names. Change approval in Preferences.":

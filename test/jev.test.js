@@ -90,6 +90,7 @@ function setup({
   crop,
   prepareImage,
   act,
+  judging = () => {},
   replies = [toolReply(steps), textReply("完成")],
   tr: translator = tr,
 } = {}) {
@@ -112,6 +113,7 @@ function setup({
       arm() {},
       cancel() {},
       status() {},
+      judging,
       frame: async () => FRAME,
       act: async (batch) => {
         log.acts.push(batch);
@@ -728,4 +730,80 @@ test("a stopped judgment sends nothing and abandons its request", async () => {
     judgeStep(client, centreClick, riskWindow, controller.signal),
     { name: "AbortError" },
   );
+});
+
+// The bar says "Jev is checking this step…" only while a request is out.
+test("the bar hears when a risk request starts and ends", async () => {
+  const timeout = new DOMException("The operation timed out.", "TimeoutError");
+  for (const [answer, risk] of [
+    [() => riskReply(0.2), 0.2],
+    [() => new Response("", { status: 500 }), null],
+    [() => Promise.reject(timeout), null],
+  ]) {
+    const order = [];
+    const { client } = setup({
+      judging: (active, step) => order.push([active, step.action]),
+      jev: () => {
+        order.push("request");
+        return answer();
+      },
+    });
+    assert.equal(await outcome(judgeStep(client, centreClick)), risk);
+    assert.deepEqual(order, [[true, "click"], "request", [false, "click"]]);
+  }
+});
+
+test("after stop or takeover the bar is theirs", async () => {
+  // Guard aborts the signal on either one and they show their own status.
+  // A late end would overwrite it.
+  const order = [];
+  const controller = new AbortController();
+  const { client } = setup({
+    judging: (active, step) => order.push([active, step.action]),
+    jev: (init) =>
+      new Promise((resolve, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => reject(init.signal.reason),
+          { once: true },
+        );
+        order.push("request");
+        controller.abort();
+        setTimeout(() => resolve(riskReply(0)), 50);
+      }),
+  });
+  await assert.rejects(
+    judgeStep(client, centreClick, riskWindow, controller.signal),
+    { name: "AbortError" },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(order, [[true, "click"], "request"]);
+});
+
+test("nothing is shown when nothing is sent", async () => {
+  const stopped = new AbortController();
+  stopped.abort();
+  for (const [step, window, signal, prepareImage] of [
+    [{ action: "type", text: "hello" }, riskWindow],
+    [centreClick, null],
+    [{ action: "click", x: 99, y: 400 }, riskWindow],
+    [centreClick, riskWindow, stopped.signal],
+    [
+      centreClick,
+      riskWindow,
+      undefined,
+      async () => {
+        throw Error("raw image failure");
+      },
+    ],
+  ]) {
+    const order = [];
+    const { client, log } = setup({
+      judging: (...args) => order.push(args),
+      prepareImage,
+    });
+    assert.equal(await outcome(judgeStep(client, step, window, signal)), null);
+    assert.deepEqual(order, []);
+    assert.equal(log.jev.length, 0);
+  }
 });
