@@ -101,7 +101,9 @@ This fork’s Windows connection, Jev · OpenRouter, first looks for a click tar
 | YouTube in Chrome, tab screenshots | 39 | 348 ms | — | 25 of 27 hit, and both misses scored below 0.5. 12 of 12 absent targets ruled out |
 | Paint, Calculator and Settings, Chinese requests | 84 | 366 ms | 499 ms | Window screenshots: 28 of 32 hit, 2 misses left after the 0.5 filters. Full screen at 1,568 px: 29 of 40 hit, 11 misses left |
 
-These times are taken as the round trip of a single Jev request. That reading is inferred from the speed section of the design notes, which don’t name the test machine or the timing boundaries. The 84 requests mix window and full-screen images. The trial scripts and raw responses weren’t kept, so treat these as rough figures. Name lookups haven’t been timed in the app yet. With **Let Jev decide**, each step that Jev judges also waits for one Jev request, and the bar shows “Jev is checking this step…” meanwhile.
+These times are taken as the round trip of a single Jev request. That reading is inferred from the speed section of the design notes, which don’t name the test machine or the timing boundaries. The 84 requests mix window and full-screen images. The trial scripts and raw responses weren’t kept, so treat these as rough figures. With **Let Jev decide**, each step that Jev judges also waits for one Jev request, and the bar shows “Jev is checking this step…” meanwhile.
+
+In a test session in the app on December 17, 2026 (Windows 11, 200% scaling), the control-reading helper answered 40 reads with a median of 38 ms (25–642 ms, the first read being the slowest). The reads found no controls in Calculator and at most two in Paint, so every click went to Jev. 27 locate requests took a median of 495 ms (289–886 ms) and 13 risk checks 466 ms (362–598 ms). A click that Jev locates runs alone before the planner looks again, so each such click took about 5–9 s, including a planner round (median 4.4 s).
 
 ## Run it yourself
 
