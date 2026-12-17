@@ -92,6 +92,17 @@ Opensky keeps the bar in memory and runs exact commands locally. For typed ChatG
 
 OpenAI Realtime sends 20 ms chunks of microphone audio and uploads a screenshot when speech starts. Opensky checks for changes locally during speech and can send an updated view at the pause. Once a complete action request passes validation, Opensky can run it while the rest of the response is still arriving. A model can request up to eight actions in a batch before it sees the next screenshot.
 
+## Finding click targets with Jev
+
+This fork’s Windows connection, Jev · OpenRouter, first looks for a click target by name among the active window’s controls. Only if that fails does it ask Jev (`typesafe/jev-1.14`) for a box on a screenshot of the window. The [design notes](superpowers/specs/2026-12-16-jev-client-design.md) record two trials from December 16, 2026.
+
+| Trial | Jev requests | Median | 90th percentile | Targets |
+| --- | ---: | ---: | ---: | --- |
+| YouTube in Chrome, tab screenshots | 39 | 348 ms | — | 25 of 27 hit, and both misses scored below 0.5. 12 of 12 absent targets ruled out |
+| Paint, Calculator and Settings, Chinese requests | 84 | 366 ms | 499 ms | Window screenshots: 28 of 32 hit, 2 misses left after the 0.5 filters. Full screen at 1,568 px: 29 of 40 hit, 11 misses left |
+
+These times are taken as the round trip of a single Jev request. That reading is inferred from the speed section of the design notes, which don’t name the test machine or the timing boundaries. The 84 requests mix window and full-screen images. The trial scripts and raw responses weren’t kept, so treat these as rough figures. Name lookups haven’t been timed in the app yet. With **Let Jev decide**, each step that Jev judges also waits for one Jev request, and the bar shows “Jev is checking this step…” meanwhile.
+
 ## Run it yourself
 
 Set `GEMINI_API_KEY` for Google or `OPENROUTER_API_KEY` for OpenRouter in your shell. Use a test key with a small spending limit. The script reads the key from your environment and makes billable API calls. It leaves your saved desktop keys alone.

@@ -303,12 +303,15 @@
 **文件：**
 - 修改：`SECURITY.md`
   - "What leaves your computer?"表格加一行 Jev · OpenRouter。
-  - 新增一小节"Let Jev decide approvals"，写明：与上游"模型不能批准动作"规则的偏离、风险介于 `clicks` 和 `never` 之间、出错一律审批、想逐次确认就切回 `all`。
-- 修改：`docs/costs.md`、`docs/latency.md`，各加一行 Jev 的实测数字（来自规格中的试验结果）。
+  - 新增一小节"Let Jev decide approvals"，写明：与上游"模型不能批准动作"规则的偏离；和 `clicks` 的差别（点击问得更少，可能不问就点；打字一律问；按键、录屏、截取剪贴板也可能问，而 `clicks` 从不问这些，用户 2026-12-17 定）；出错一律审批；想逐次确认就切回 `all`。
+- 修改：`docs/costs.md`、`docs/latency.md`，各加一行 Jev 的实测数字（来自规格中的试验结果）。`docs/costs.md` 只写请求次数和说明，不写金额（用户 2026-12-17 定）。
+- 修改：`docs/commands.md`，第 155、161 行各补一句：选 Jev 连接时预选"Let Jev decide"并打开共享控件（用户 2026-12-17 批准）。
+- 修改：规格，第 4 节写给 `SECURITY.md` 的那句说法和定案对齐（用户 2026-12-17 批准）。
 
-- [ ] **步骤 1：** 写文档，然后检查链接能打开。
-- [ ] **步骤 2：** 运行 `npm run check` 和 `npm run smoke`，预期全部通过。
-- [ ] **步骤 3：提交** `docs: document the Jev connection and approval level`
+- [x] **步骤 1：** 写文档，然后检查链接能打开。
+  - 说明：只核对了仓库内的相对链接和锚点；外部网址只核对写法，没有联网打开（2026-12-17 的安排）。
+- [x] **步骤 2：** 运行 `npm run check` 和 `npm run smoke`，预期全部通过。
+- [x] **步骤 3：提交** `docs: document the Jev connection and approval level`
 - [ ] **步骤 4：真机验证（先征得用户同意，用用户自己的密钥）**
   - 确认 `video.videoWidth` 等于 2880，也就是视频流是物理分辨率；不是的话停下汇报。
   - 用画图、计算器、设置各跑两条中文指令，例如"计算器上按 7 加 8 等于"和"打开夜间模式"。
