@@ -432,6 +432,8 @@ function position(height) {
 }
 async function show() {
   if (!bar || bar.isDestroyed()) return;
+  // Windows compiles its control reader now. It reads nothing until a request.
+  guard.access.warm?.();
   if (visibility) visibility.parked = false;
   if (!bar.isFocused()) {
     if (waylandOnly) {
@@ -1474,6 +1476,7 @@ function windowFor(file, options) {
 function cleanup() {
   numbers.clear();
   guard.reset();
+  guard.access.dispose?.();
   epoch++;
   disarm();
   stopActiveWatch?.();

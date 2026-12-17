@@ -789,6 +789,35 @@ test("timeouts cancel a slow native request and discard its late result", async 
   assert.equal(await access.run("snapshot"), null);
 });
 
+test("Access forwards warm and dispose, and dispose stops the pending read first", async () => {
+  const calls = [];
+  const access = new Access(
+    {
+      snapshot: ({ signal }) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => {
+            calls.push("aborted");
+            resolve(view(button));
+          }),
+        ),
+      warm: () => calls.push("warm"),
+      dispose: () => calls.push("dispose"),
+    },
+    1000,
+  );
+  access.warm();
+  const pending = access.run("snapshot");
+  access.dispose();
+  assert.equal(await pending, null);
+  assert.deepEqual(calls, ["warm", "aborted", "dispose"]);
+  // Adapters without these methods, and no adapter at all, do nothing.
+  for (const adapter of [{ snapshot: async () => null }, null]) {
+    const plain = new Access(adapter, 10);
+    plain.warm();
+    plain.dispose();
+  }
+});
+
 test("open aliases resolve to listed programs and still run without review", () => {
   for (const text of ["Safari", "Google Chrome", "Finder", "System Settings"]) {
     const [step] = validate([{ action: "open", text }]);

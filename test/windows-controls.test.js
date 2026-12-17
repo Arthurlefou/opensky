@@ -46,9 +46,50 @@ function bridge() {
   return child;
 }
 
-test("Windows returns only visible control metadata and filters sensitive labels", async () => {
-  const child = bridge();
-  const result = child.adapter.snapshot();
+// The resident helper for snapshot and matches: it says "ready", then answers
+// numbered lines. Each spawn returns a new child.
+function resident(t) {
+  const children = [];
+  const adapter = createAdapter((file, args, options) => {
+    const child = new EventEmitter();
+    child.command = { file, args, options };
+    child.exitCode = null;
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.lines = [];
+    child.stdin.on("data", (chunk) =>
+      child.lines.push(...chunk.toString().split("\n").filter(Boolean)),
+    );
+    child.kill = () => {
+      child.killed = true;
+      child.exitCode = 1;
+      child.emit("exit", 1);
+      child.emit("close", 1);
+    };
+    child.ready = () => child.stdout.write("ready\r\n");
+    child.send = (id, value) => {
+      const bytes = Buffer.from(id + " " + JSON.stringify(value) + "\r\n");
+      const split = Math.max(1, bytes.indexOf("日") + 1);
+      child.stdout.write(bytes.subarray(0, split));
+      child.stdout.write(bytes.subarray(split));
+    };
+    children.push(child);
+    return child;
+  });
+  t.after(() => adapter.dispose());
+  return {
+    adapter,
+    children,
+    get child() {
+      return children.at(-1);
+    },
+  };
+}
+
+test("Windows returns only visible control metadata and filters sensitive labels", async (t) => {
+  const helper = resident(t);
+  const result = helper.adapter.snapshot();
+  const child = helper.child;
   const { file, args, options } = child.command;
   assert.match(file, /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);
   assert.equal(options.windowsHide, true);
@@ -60,8 +101,10 @@ test("Windows returns only visible control metadata and filters sensitive labels
   assert.equal(options.env.OPENAI_API_KEY, undefined);
   assert.equal(options.env.OPENSKY_CUSTOM_API_KEY, undefined);
   assert.ok(!args.join(" ").includes(control.name));
-  assert.deepEqual(child.lines, [JSON.stringify({ self: process.pid })]);
-  child.send({
+  assert.deepEqual(child.lines, []);
+  child.ready();
+  assert.deepEqual(child.lines, [JSON.stringify({ id: 1, self: process.pid })]);
+  child.send(1, {
     window,
     title: "Window title",
     controls: [
@@ -76,20 +119,22 @@ test("Windows returns only visible control metadata and filters sensitive labels
       { ...control, id: "" },
     ],
   });
-  child.close();
   assert.deepEqual(await result, { ...snapshot, bounds: null });
 });
 
-test("snapshot keeps valid window bounds", async () => {
+test("snapshot keeps valid window bounds", async (t) => {
   const bounds = { x: 211, y: 150, width: 1378, height: 989 };
-  const child = bridge();
-  const result = child.adapter.snapshot();
-  child.send({ ...snapshot, bounds: { ...bounds, extra: "dropped" } });
-  child.close();
+  const helper = resident(t);
+  const result = helper.adapter.snapshot();
+  helper.child.ready();
+  helper.child.send(1, {
+    ...snapshot,
+    bounds: { ...bounds, extra: "dropped" },
+  });
   assert.deepEqual(await result, { ...snapshot, bounds });
 });
 
-test("snapshot drops invalid bounds but keeps controls", async () => {
+test("snapshot drops invalid bounds but keeps controls", async (t) => {
   const good = { x: 211, y: 150, width: 1378, height: 989 };
   for (const bounds of [
     { ...good, width: 0 },
@@ -101,41 +146,73 @@ test("snapshot drops invalid bounds but keeps controls", async () => {
     "box",
     [],
   ]) {
-    const child = bridge();
-    const result = child.adapter.snapshot();
-    child.send({ ...snapshot, bounds });
-    child.close();
+    const helper = resident(t);
+    const result = helper.adapter.snapshot();
+    helper.child.ready();
+    helper.child.send(1, { ...snapshot, bounds });
     assert.deepEqual(await result, { ...snapshot, bounds: null });
   }
 });
 
-test("Windows compares the entire control before acknowledging a press", async () => {
-  for (const method of ["matches", "press"]) {
-    const child = bridge();
-    const result = child.adapter[method]({
+test("Windows compares the entire control before acknowledging a press", async (t) => {
+  {
+    const helper = resident(t);
+    const result = helper.adapter.matches({
       ...target,
       check: async () => true,
     });
-    assert.deepEqual(child.lines.map(JSON.parse), [
-      {
-        self: process.pid,
-        window,
-        x: -229,
-        y: 68,
-        press: method === "press",
-      },
+    const reader = helper.child;
+    reader.ready();
+    assert.deepEqual(reader.lines.map(JSON.parse), [
+      { id: 1, self: process.pid, window, x: -229, y: 68 },
     ]);
-    assert.ok(!child.command.args.join(" ").includes(control.name));
-    child.send(snapshot);
-    if (method === "press") {
-      assert.equal(child.lines.length, 1);
-      await new Promise(setImmediate);
-      assert.deepEqual(child.lines.slice(1), ["invoke"]);
-      child.send(true);
-    } else assert.equal(child.lines.length, 1);
-    child.close();
+    assert.ok(!reader.command.args.join(" ").includes(control.name));
+    reader.send(1, snapshot);
+    assert.equal(reader.lines.length, 1);
     assert.equal(await result, true);
   }
+  const child = bridge();
+  const result = child.adapter.press({
+    ...target,
+    check: async () => true,
+  });
+  assert.deepEqual(child.lines.map(JSON.parse), [
+    { self: process.pid, window, x: -229, y: 68, press: true },
+  ]);
+  assert.ok(!child.command.args.join(" ").includes(control.name));
+  child.send(snapshot);
+  assert.equal(child.lines.length, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(child.lines.slice(1), ["invoke"]);
+  child.send(true);
+  child.close();
+  assert.equal(await result, true);
+});
+
+test("Windows matches only the same control in the same window", async (t) => {
+  const helper = resident(t);
+  helper.adapter.warm();
+  helper.child.ready();
+  const responses = [
+    { ...snapshot, window: "f".repeat(64) },
+    { window, controls: [] },
+    { window, controls: [control, control] },
+    ...[
+      { id: "c".repeat(64) },
+      { role: "link" },
+      { name: "Save" },
+      { x: 0 },
+      { y: 0 },
+      { width: 2 },
+      { height: 2 },
+    ].map((change) => ({ window, controls: [{ ...control, ...change }] })),
+  ];
+  for (const [index, response] of responses.entries()) {
+    const result = helper.adapter.matches(target);
+    helper.child.send(index + 1, response);
+    assert.equal(await result, false);
+  }
+  assert.equal(helper.children.length, 1);
 });
 
 test("Windows rejects stale, missing and ambiguous hits before invoking", async () => {
@@ -195,18 +272,20 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
   }
 });
 
-test("Windows suppresses malformed, oversized and duplicate snapshots", async () => {
-  for (const payload of [
-    "no JSON",
-    "x".repeat(98_305),
-    JSON.stringify({ window, controls: [control, control] }),
-    JSON.stringify({ window, controls: Array(97).fill(null) }),
+test("Windows suppresses malformed, oversized and duplicate snapshots", async (t) => {
+  for (const [payload, killed] of [
+    ["no JSON", true],
+    ["x".repeat(98_305), true],
+    [JSON.stringify({ window, controls: [control, control] }), false],
+    [JSON.stringify({ window, controls: Array(97).fill(null) }), false],
   ]) {
-    const child = bridge();
-    const result = child.adapter.snapshot();
-    child.stdout.write(payload + "\n");
-    child.close();
+    const helper = resident(t);
+    const result = helper.adapter.snapshot();
+    const child = helper.child;
+    child.ready();
+    child.stdout.write("1 " + payload + "\n");
     assert.equal(await result, null);
+    assert.equal(child.killed === true, killed);
   }
 });
 
@@ -229,11 +308,15 @@ test("Windows kills a cancelled probe and ignores late data", async () => {
 
 test("Windows bounds unresponsive helpers", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const child = bridge();
-  const result = child.adapter.matches(target);
+  const helper = resident(t);
+  helper.adapter.warm();
+  const child = helper.child;
+  child.ready();
+  const result = helper.adapter.matches(target);
   t.mock.timers.tick(1999);
   assert.equal(child.killed, true);
   assert.equal(await result, false);
+  assert.equal(helper.children.length, 2);
 });
 
 // Send a real newline-delimited request. Stop just before the first desktop
@@ -244,7 +327,7 @@ test(
   { skip: process.platform !== "win32" },
   async () => {
     const child = bridge();
-    const pending = child.adapter.snapshot();
+    const pending = child.adapter.press(target);
     child.close(1);
     await pending;
     const { file, args, options } = child.command;

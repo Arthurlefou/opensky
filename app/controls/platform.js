@@ -62,6 +62,15 @@ class Access {
     this.pending?.abort();
     this.adapter?.close?.();
   }
+  // Windows starts its control reader early. It reads nothing until a request.
+  warm() {
+    this.adapter?.warm?.();
+  }
+  // Ends the current operation, then the adapter's helper for good.
+  dispose() {
+    this.close();
+    this.adapter?.dispose?.();
+  }
   async run(method, target = {}) {
     if (!this.adapter || (this.pending && method !== "snapshot")) return null;
     this.pending?.abort();

@@ -230,6 +230,43 @@ if ($request.press -and [Console]::ReadLine() -ceq 'invoke') {
 }
 `;
 
+// The resident helper for snapshot and matches. It reuses the script above,
+// byte for byte, up to the end of the C#, compiles it once and then answers
+// numbered requests until stdin closes. Its stdout carries only "ready" and
+// one "<id> <json>" line per request. It never presses: press keeps the
+// per-call helper and the script above.
+const resident =
+  script.slice(0, script.indexOf("\n'@\n") + 4) +
+  String.raw`$writer.WriteLine('ready')
+while ($true) {
+  $line = [Console]::ReadLine()
+  if ($null -eq $line) { exit 0 }
+  $id = 0
+  $reply = 'null'
+  try {
+    $request = ConvertFrom-Json -InputObject $line
+    $id = [long]$request.id
+    if ($id -gt 0 -and $null -eq $request.press) {
+      $view = [ActiveWindow]::new($request.self)
+      $same = $true
+      if ($request.window) {
+        $same = $request.window -ceq $view.window
+        if ($same) { $null = $view.Probe($request.x, $request.y) }
+      } else {
+        $null = $view.Walk()
+      }
+      if ($same -and $view.Active()) {
+        $reply = ConvertTo-Json -InputObject $view -Depth 4 -Compress
+      }
+    }
+  } catch {
+    $reply = 'null'
+  }
+  $writer.WriteLine([string]$id + ' ' + $reply)
+  $view = $null
+}
+`;
+
 const roles = new Set([
   "button",
   "link",
@@ -304,12 +341,12 @@ function sameTarget(reply, window, expected) {
   );
 }
 
-function openHelper(start) {
+function openHelper(start, source = script) {
   const { SystemRoot = "C:\\Windows", TEMP, TMP } = process.env;
   const dir = path.join(SystemRoot, "System32", "WindowsPowerShell", "v1.0");
   return start(
     path.join(dir, "powershell.exe"),
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Mta", "-Command", script],
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Mta", "-Command", source],
     {
       shell: false,
       windowsHide: true,
@@ -333,6 +370,194 @@ function openHelper(start) {
       },
     },
   );
+}
+
+const limit = 96 * 1024;
+// Waits after the 2nd, 3rd, 4th and later failures in a row. The first
+// failure restarts at once. No timer restarts the helper: the next warm() or
+// read starts it once the wait is over.
+const rests = [1000, 5000, 30_000, 60_000];
+
+// Keeps at most one resident helper and one request inside it. A read that
+// times out or is cancelled while inside ends the helper, like the per-call
+// kill, and a fresh helper starts in the background.
+function residentReader(start) {
+  const queue = [];
+  let helper = null,
+    closed = false,
+    failures = 0,
+    resting = null,
+    next = 0;
+
+  // The only place a helper starts. It compiles and reads no window.
+  function launch() {
+    if (!start || closed || resting || helper) return;
+    const session = (helper = { ready: false, busy: null, buffer: "" });
+    const lost = () => fault(session);
+    try {
+      const child = (session.child = openHelper(start, resident));
+      child.on("error", lost).on("exit", lost).on("close", lost);
+      child.stdin.on("error", lost);
+      child.stdout.on("error", lost);
+      child.stdout
+        .setEncoding("utf8")
+        .on("data", (chunk) => receive(session, chunk));
+    } catch {
+      return lost();
+    }
+    // Compiling takes about a second. A helper that never says ready is broken.
+    session.startup = setTimeout(lost, 15_000);
+    session.startup.unref?.();
+  }
+
+  function receive(session, chunk) {
+    if (session !== helper) return;
+    session.buffer += chunk;
+    let end;
+    while ((end = session.buffer.indexOf("\n")) !== -1) {
+      const line = session.buffer.slice(0, end).replace(/\r$/, "");
+      session.buffer = session.buffer.slice(end + 1);
+      answer(session, line);
+      if (session !== helper) return;
+    }
+    if (session.buffer.length > limit) fault(session);
+  }
+
+  function answer(session, line) {
+    if (line.length > limit) return fault(session);
+    if (!session.ready) {
+      if (line !== "ready") return fault(session);
+      session.ready = true;
+      clearTimeout(session.startup);
+      return pump();
+    }
+    // A line must answer the one request inside the helper, by its number.
+    const request = session.busy;
+    const prefix = request && request.id + " ";
+    if (!request || !line.startsWith(prefix)) return fault(session);
+    let value;
+    try {
+      value = request.accept(JSON.parse(line.slice(prefix.length)));
+    } catch {
+      return fault(session);
+    }
+    session.busy = null;
+    failures = 0;
+    settle(request, value);
+    pump();
+  }
+
+  // Send the next request only after "ready" and only into an idle helper.
+  function pump() {
+    const session = helper;
+    if (!session?.ready || session.busy || !queue.length) return;
+    const request = (session.busy = queue.shift());
+    try {
+      session.child.stdin.write(JSON.stringify(request.message) + "\n");
+    } catch {
+      fault(session);
+    }
+  }
+
+  function settle(request, value) {
+    if (request.done) return;
+    request.done = true;
+    clearTimeout(request.timer);
+    request.signal?.removeEventListener("abort", request.abandon);
+    const index = queue.indexOf(request);
+    if (index !== -1) queue.splice(index, 1);
+    request.resolve(value);
+  }
+
+  // End this helper. Its later output and events are ignored.
+  function drop(session) {
+    if (session !== helper) return false;
+    helper = null;
+    clearTimeout(session.startup);
+    if (session.busy) settle(session.busy, session.busy.failure);
+    const { child } = session;
+    try {
+      child?.stdin.end();
+    } catch {}
+    try {
+      if (child?.exitCode === null) child.kill();
+    } catch {}
+    return true;
+  }
+
+  // A crash, a failed or slow start, or a protocol error.
+  function fault(session) {
+    if (!drop(session)) return;
+    failures++;
+    if (failures === 1) launch();
+    else {
+      const wait = rests[Math.min(failures, rests.length + 1) - 2];
+      resting = setTimeout(() => (resting = null), wait);
+      resting.unref?.();
+    }
+    if (!helper) flush();
+  }
+
+  // A timeout or a cancelled read inside the helper. Not a failure.
+  function recycle(session) {
+    if (drop(session)) launch();
+  }
+
+  function flush() {
+    for (const request of queue.slice()) settle(request, request.failure);
+  }
+
+  function read(method, options) {
+    const { window, control, signal } = options ?? {};
+    const matching = method === "matches";
+    const failure = matching ? false : null;
+    if (!start || closed || resting || signal?.aborted)
+      return Promise.resolve(failure);
+    let message, accept;
+    if (matching) {
+      const expected = item(control);
+      if (!token(window) || !expected) return Promise.resolve(false);
+      message = {
+        id: ++next,
+        self: process.pid,
+        window,
+        x: Math.floor(expected.x + expected.width / 2),
+        y: Math.floor(expected.y + expected.height / 2),
+      };
+      accept = (reply) =>
+        !signal?.aborted && !!sameTarget(reply, window, expected);
+    } else {
+      message = { id: ++next, self: process.pid };
+      accept = snapshotData;
+    }
+    return new Promise((resolve) => {
+      const request = { id: message.id, message, failure, accept, signal };
+      request.resolve = resolve;
+      // Stop, takeover and the deadline end the read at once.
+      request.abandon = () => {
+        const session = helper;
+        const inside = session?.busy === request;
+        settle(request, failure);
+        if (inside) recycle(session);
+      };
+      request.timer = setTimeout(request.abandon, 1850);
+      signal?.addEventListener("abort", request.abandon, { once: true });
+      queue.push(request);
+      launch();
+      pump();
+    });
+  }
+
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(resting);
+    resting = null;
+    if (helper) drop(helper);
+    flush();
+  }
+
+  return { read, warm: launch, dispose };
 }
 
 function createAdapter(start = process.platform === "win32" && spawn) {
@@ -423,10 +648,15 @@ function createAdapter(start = process.platform === "win32" && spawn) {
       }
     });
   }
+  // Reads go to the resident helper. Press keeps its own helper per press.
+  // There is no close(): Access.close() must not end an idle helper.
+  const reader = residentReader(start);
   return {
-    snapshot: (options) => run("snapshot", options),
-    matches: (options) => run("matches", options),
+    snapshot: (options) => reader.read("snapshot", options),
+    matches: (options) => reader.read("matches", options),
     press: (options) => run("press", options),
+    warm: reader.warm,
+    dispose: reader.dispose,
   };
 }
 

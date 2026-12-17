@@ -34,6 +34,8 @@
 3. 同名控件不止一个（例如两个"关闭"）：不走按名字查找，改走 Jev，不猜。（任务 5）
 4. 用户在 Jev 请求进行中按停止或接管：请求立即放弃，这一步不执行。（任务 3、任务 5）
 5. Jev 返回的框落在补边区域、超出 0–1、宽或高为 0：按"找不到"处理。（任务 4、任务 5）
+6. 用户在常驻辅助进程正在读控件时停止、接管或发新指令：读取立即返回"读不到"，进程被杀掉，然后在后台重启。被杀掉的旧进程之后的输出不会交给新请求。（任务 9）
+7. 常驻辅助进程不点按：循环里没有 `Press()` 和 `invoke`，带 `press` 的请求只回 `null`。`press` 仍然用原脚本，测试钉住了原脚本的 SHA-256。（任务 9）
 
 ---
 
@@ -326,3 +328,61 @@
     - 读控件太慢由新增的任务 9 处理。任务 9 完成后，先征得用户同意，再重跑本步骤。
 - [x] **步骤 5：** 把真机结果写进汇报，汇报内容包括：用户可见的效果、跑过的测试、未测的平台、剩余风险。
   - 说明：汇报的只是步骤 4 已跑部分的结果。重跑后要再汇报一次。
+
+### 任务 9：读控件改用常驻辅助进程
+
+起因是任务 8 步骤 4 读控件太慢。用户 2026-12-17 批准，并决定点控件前的复核（`matches`）也走常驻进程。设计见规格第 7 节。
+
+**文件：**
+- 修改：`app/controls/windows.js`
+  - 新增常驻脚本：原脚本从开头到 C# 结束的部分逐字不变，后面接一段只读的循环。
+  - 新增 `residentReader()`：管理唯一的常驻进程，以及请求队列、编号、超时、取消、重启和退避。
+  - `snapshot` 和 `matches` 改走常驻进程。新增 `warm()`、`dispose()`，不导出 `close()`。
+  - `openHelper(start, source = script)`：多一个可选参数。`press` 照旧调用 `openHelper(start)`。
+  - 不改：`run()`、`press` 和原脚本；角色过滤、数量和时间上限；`item()`、`snapshotData()`、`sameTarget()`。
+- 修改：`app/controls/platform.js`：新增 `Access#warm()`、`Access#dispose()`。
+- 修改：`app/main.js`：`show()` 里调用 `guard.access.warm?.()`，`cleanup()` 里调用 `guard.access.dispose?.()`。
+- 修改：`SECURITY.md`，在"Active window controls"那段后面新增一段。
+- 修改：规格，新增第 7 节，并改第 6 节、"测试"和"实现者需要知道的取舍"里的相关说法。
+- 修改：`AGENTS.md`，加一条例外，并改"不要碰"里 `windows.js` 那一条。条文要由用户直接确认后再改。
+- 测试：新建 `test/windows-resident.test.js`；修改 `test/windows-controls.test.js`、`test/control-guard.test.js`。
+
+**接口：**
+- 产出：
+  - Windows 适配器：`snapshot(options)`、`matches(options)` 的参数和返回值不变；`press(options)` 不变；新增 `warm()`、`dispose()`。
+  - `Access#warm()` 调用适配器的 `warm?.()`。`Access#dispose()` 先调用 `close()`，再调用适配器的 `dispose?.()`。没有适配器，或者适配器没有这两个方法时，什么也不做。
+
+- [x] **步骤 1：写失败的测试**
+  - `test/windows-resident.test.js`，用假子进程，需要时用模拟计时器：
+    - 一个进程服务多次读取，只编译一次。`warm()` 只启动，不读取。请求只含编号、PID、窗口令牌和中心点。
+    - 读取要等 `ready`。过期的请求不会再写进辅助进程。启动只受 15 s 上限约束。
+    - 正在读的请求超时或被取消：立即返回，杀掉进程，在后台重启，不算失败。排队中的请求被取消，不杀进程。
+    - 空闲时调用 `Access.close()` 不碰辅助进程，正忙时调用会杀掉它。
+    - 被杀掉的旧进程之后的输出和事件，不影响新进程，也不算失败。
+    - 协议错误都会杀进程：编号不对、没有请求时来的行、第二个 `ready`、坏 JSON、超长的行（包括还没有换行的部分）。按换行分行，只去掉一个回车。
+    - 校验应答时出错，和原来每次开进程时一样：这次读取失败，杀掉进程。错误不会逃出 stdout 的处理函数。
+    - 失败和退避：第 1 次马上重启，之后依次等 1、5、30、60 s，不用计时器重启。`ready` 之前退出算失败。格式正确的应答让失败次数清零。
+    - `dispose()` 可以重复调用，之后不再启动。
+    - 启动参数不变。子进程环境的键集合恰好等于白名单。用例放的是合成的 `OPENSKY_SYNTHETIC_API_KEY`，不碰 `OPENROUTER_API_KEY`。
+    - 常驻脚本的前半段和原脚本逐字相同，循环里没有 `Press(` 和 `invoke`。原脚本的 SHA-256 不变。`press` 仍用自己的进程，常驻进程正忙也拖不住它。
+    - 只在 Windows 上跑：启动真实的 `powershell.exe`，但先把唯一读窗口的那句换成 `throw 'offline'`。确认它编译后输出 `ready`，再按编号回答四个请求（第四个带 `press`），全部回 `null`。
+    - `main.js` 接线：用 `keyboard-approval.test.js` 的办法加载。`show()` 调用 `warm`；`cleanup()` 调用两次，两次都调用 `dispose`；没有这两个方法的 `Access` 也不出错。
+  - `test/windows-controls.test.js`：
+    - 快照和 `matches` 的用例改用常驻进程的假子进程：先 `ready`，请求带编号。
+    - "compares the entire control"拆成 `matches` 和 `press` 两半。
+    - 新增 `Windows matches only the same control in the same window`。
+    - 点按的用例不改。
+  - `test/control-guard.test.js`：新增 `Access forwards warm and dispose, and dispose stops the pending read first`。
+- [x] **步骤 2：** 运行 `node --test test/windows-resident.test.js test/windows-controls.test.js test/control-guard.test.js`，预期失败。
+  - 结果：71 个用例中 33 个失败，原因都是还没有常驻进程：没有 `warm`、`dispose`，请求也不带编号。
+  - 审查实现时补了一个用例 `an error while checking a reply fails the read and ends the helper`。它也先失败了：校验应答时抛出的错误逃出了 stdout 的处理函数。改好后通过。
+- [x] **步骤 3：** 实现上述改动。
+- [x] **步骤 4：** 再跑步骤 2 的命令，然后运行 `npm run check`，预期通过。
+  - 结果：步骤 2 的命令 72 个用例全部通过。`npm run check` 共 701 个用例：699 个通过，0 个失败，2 个跳过（本机缺 PyGObject/GStreamer 和符号链接权限，与本任务无关）。
+- [x] **步骤 5：** 征得用户同意后，运行 `npm run smoke`。
+  - 结果（2026-12-17，用户同意后只跑了一次）：通过，用时约 9.4 s。运行期间出现过 1 个常驻辅助进程，父进程是 electron；smoke 结束后，没有残留的 electron 进程或辅助进程，工作区也没有多出文件。smoke 最后调用 `app.exit()`，不会发出 `will-quit`，所以这次看不出辅助进程是由 `dispose()` 结束的，还是在主进程退出后由 Windows 结束的。
+- [x] **步骤 6：提交** `feat: keep one Windows control-reading helper running`（代码、测试，以及本计划里任务 9 的说明和勾选）
+- [ ] **步骤 7：提交** `docs: describe the resident Windows control reader`（`SECURITY.md`、规格）
+- [ ] **步骤 8：提交** `docs: record the approved exception for the resident control reader`（`AGENTS.md`，在用户直接确认条文之后）
+- [ ] **步骤 9：** 推送到 `origin jev-client`。
+- [ ] **步骤 10：** 征得用户同意后，重跑任务 8 的步骤 4（用户已决定跳过设置）。记录这几项：读控件的耗时、第一次读取是否发生在辅助进程就绪之后、`press` 的耗时，以及空闲时 `powershell.exe` 的内存。然后用实测的内存更新 `SECURITY.md` 里的估计。
