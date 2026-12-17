@@ -50,13 +50,14 @@ Report the user-visible result, tests run, untested platforms and remaining risk
 
 ### 用户已批准的例外（2026-12-16）
 
-- **"Jev 判断"审批级别（`reviewMode: "jev"`）：** 由 Jev 判断某一步是否有风险，低于用户门槛就不弹审批。这与上文"No timer, model response or synthetic event can approve an action"的规则冲突，是用户在自己 fork 里有意做的取舍，按计划任务 6 实现。约束是：Jev 判断出任何错误都必须弹审批；编号选择和保存的流程仍然强制审批；其他审批级别的行为不变。
+- **"Jev 判断"审批级别（`reviewMode: "jev"`）：** 由 Jev 判断某一步是否有风险，低于用户门槛就不弹审批。这与上文"No timer, model response or synthetic event can approve an action"的规则冲突，是用户在自己 fork 里有意做的取舍，按计划任务 6 实现。约束是：Jev 判断出任何错误都必须弹审批；打字一律弹审批，要输入的文字不发给 Jev（2026-12-17 补）；编号选择和保存的流程仍然强制审批；其他审批级别的行为不变。
 - **选 Jev 连接时"共享控件"默认打开：** 用户可以在设置里关掉。
+- **读控件的常驻辅助进程（任务 9，用户 2026-12-17 批准）：** 允许把 `app/controls/windows.js` 里 `snapshot` 和 `matches` 用的 PowerShell 辅助进程改成常驻：Opensky 运行期间只开一个，C# 只编译一次，请求和应答用编号对上，超时就杀掉重启。仍然不改：`Allowed()`、`Role()` 的角色过滤；512 个节点、96 个控件、32 层的数量上限；600 ms 遍历和 1850 ms 单次请求的时间上限；`item()`、`snapshotData()`、`sameTarget()` 的校验；子进程环境变量的白名单。停止、接管和取消仍立即结束正在进行的读取（正忙就杀进程）。`press`（无障碍点按）照旧每次新开进程，代码不改。
 
 ### 不要碰
 
 - `app/commands.js` 里共享的 `tool` 和 `validate`。Jev 用自己复制扩展的工具定义。
-- `app/controls/windows.js` 的角色过滤、数量和时间上限。只允许按任务 2 加窗口边框。
+- `app/controls/windows.js` 的角色过滤、数量和时间上限。只允许按任务 2 加窗口边框，按任务 9 改读控件的进程模型。
 - 不向上游（`upstream`，即 saadkamal/opensky）推送，也不给上游开 PR。
 
 ### 环境

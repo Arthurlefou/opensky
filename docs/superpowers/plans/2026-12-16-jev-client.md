@@ -383,6 +383,7 @@
   - 结果（2026-12-17，用户同意后只跑了一次）：通过，用时约 9.4 s。运行期间出现过 1 个常驻辅助进程，父进程是 electron；smoke 结束后，没有残留的 electron 进程或辅助进程，工作区也没有多出文件。smoke 最后调用 `app.exit()`，不会发出 `will-quit`，所以这次看不出辅助进程是由 `dispose()` 结束的，还是在主进程退出后由 Windows 结束的。
 - [x] **步骤 6：提交** `feat: keep one Windows control-reading helper running`（代码、测试，以及本计划里任务 9 的说明和勾选）
 - [x] **步骤 7：提交** `docs: describe the resident Windows control reader`（`SECURITY.md`、规格）
-- [ ] **步骤 8：提交** `docs: record the approved exception for the resident control reader`（`AGENTS.md`，在用户直接确认条文之后）
-- [ ] **步骤 9：** 推送到 `origin jev-client`。
+- [x] **步骤 8：提交** `docs: record the approved exception for the resident control reader`（`AGENTS.md`，在用户直接确认条文之后）
+  - 用户 2026-12-17 直接确认了条文。同一个提交还在"Jev 判断"那条例外的约束里补了一句"打字一律弹审批，要输入的文字不发给 Jev"，也经用户确认。
+- [x] **步骤 9：** 推送到 `origin jev-client`。
 - [ ] **步骤 10：** 征得用户同意后，重跑任务 8 的步骤 4（用户已决定跳过设置）。记录这几项：读控件的耗时、第一次读取是否发生在辅助进程就绪之后、`press` 的耗时，以及空闲时 `powershell.exe` 的内存。然后用实测的内存更新 `SECURITY.md` 里的估计。
